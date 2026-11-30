@@ -3,6 +3,9 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.12 · 2026 年 11 月 17 日</h2><ul>
+<li>修复部分 NTFS 卷挂载成功后不显示在 Finder 桌面的问题。卷内隐藏文件和文件夹的行为保持一致。</li>
+</ul>
 <h2>0.9.11 · 2026 年 11 月 10 日</h2><ul>
 <li>新增从相册导出：在磁盘详情中选择照片和视频，直接保存未修改的原片；Live Photo 同时保留图片与配套视频。</li>
 <li>支持按需下载 iCloud 原片，提供准备进度与取消；导出接入现有拷贝队列，保留写入确认与断盘恢复。</li>

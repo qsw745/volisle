@@ -1,0 +1,6 @@
+盘屿 0.9.13 · Volisle 0.9.13
+
+· 改进：更准确地识别常见第三方 NTFS 工具（如 iBoysoft / 赤友 NTFS 助手、Tuxera、Paragon、macFUSE、TT NTFS、xNTFS 等），并区分磁盘“已挂载”与“尚未挂载”的状态。
+· 修复：部分第三方驱动（如传统内核驱动、/Library/Filesystems/ 下的文件系统插件、Tuxera、macFUSE）并不会出现在 macOS 的“文件系统扩展”列表里。盘屿现在会按对应软件的实际方式给出停用或清理指引，不再一律提示去“文件系统扩展”里关闭。
+· Improved: Better identification of third-party NTFS tools (including iBoysoft NTFS, Tuxera NTFS, Paragon NTFS, macFUSE, TT NTFS, and xNTFS), distinguishing whether a detected volume is mounted or unmounted.
+· Fixed: Legacy third-party drivers (such as /Library/Filesystems/ bundles, Tuxera, and macFUSE) do not appear in macOS File System Extensions. Volisle now gives driver-specific disable or cleanup steps instead of always sending you to File System Extensions Settings.

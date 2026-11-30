@@ -3,6 +3,9 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.12 · November 17, 2026</h2><ul>
+<li>Fixed an issue where some mounted NTFS volumes were hidden on the Finder desktop. Hidden files and folders on the volume continue to be hidden.</li>
+</ul>
 <h2>0.9.11 · November 10, 2026</h2><ul>
 <li>Export selected photos and videos from the disk detail page as unmodified originals. Live Photos retain both their image and paired video.</li>
 <li>Download iCloud originals on demand, with preparation progress and cancellation, then use the existing copy queue with write confirmation and reconnect recovery.</li>

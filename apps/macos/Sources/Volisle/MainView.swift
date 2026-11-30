@@ -509,7 +509,8 @@ struct MainView: View {
         return DiskReadiness.items(.init(
             helper: helperService.state, helperError: helperService.lastError, fullDiskAccess: helperService.fullDiskAccess,
             extensionAvailable: engineStatus.capability.available, extensionReason: engineStatus.capability.reason,
-            isNTFS: current.isNTFS, isUnrecognizedWindows: current.isUnrecognizedWindows, foreignDriver: current.foreignDriver?.name,
+            isNTFS: current.isNTFS, isUnrecognizedWindows: current.isUnrecognizedWindows,
+            foreignDriver: current.foreignDriver, mountState: current.mountState,
             designRefusal: DailyWriteAvailability.refusal(current)?.errorDescription, writeHolder: writeHolder(for: current),
             writable: mountCycle.isWritable(current), lastFailure: lastFailure, diskErrors: diskErrors))
     }
@@ -543,7 +544,7 @@ struct MainView: View {
             return bitLocker.mountURL(for: volume) == nil ? String(localized: "BitLocker · 已锁定")
                 : bitLocker.isWritable(volume) ? String(localized: "BitLocker · 可读写") : String(localized: "BitLocker · 只读")
         }
-        if let foreign = volume.foreignDriver { return "NTFS · " + String(localized: "由 \(foreign.name) 接管") }
+        if let foreign = volume.foreignDriver { return "NTFS · " + foreign.status(mountState: volume.mountState) }
         let state = mountCycle.isWritable(volume) ? String(localized: "可读写") : volume.mountState == .readOnly ? String(localized: "只读") : volume.mountState == .unmounted ? String(localized: "未挂载") : ""
         return state.isEmpty ? volume.displayFileSystem : volume.displayFileSystem + " · " + state
     }
@@ -784,7 +785,7 @@ struct VolumeDetail: View {
     var writeRecoveryMessage: String? = nil
     var restoreReadOnly: (() -> Void)? = nil
     private var state: String {
-        if let foreign = volume.foreignDriver { return String(localized: "由 \(foreign.name) 接管") }
+        if let foreign = volume.foreignDriver { return foreign.status(mountState: volume.mountState) }
         if backgroundNeedsAttention { return String(localized: "暂时无法写入") }
         if controlledWrite { return testDirectory == nil ? String(localized: "可读写") : String(localized: "可读写（测试目录）") }
         if requiresVerification && !verifyingRecovery { return String(localized: "状态待核验") }
@@ -878,8 +879,7 @@ struct VolumeDetail: View {
                     Label(controlledWrite || volume.mountState == .readWrite ? (testDirectory == nil ? String(localized: "可以直接在 Finder 和其他应用中新建、编辑和保存文件。") : String(localized: "本次仅开放测试目录；完成后请恢复只读。")) : (checkingEngine ? String(localized: "正在检查扩展状态…") : (testDirectory == nil ? capability.reason : String(localized: "此测试版仅为当前磁盘开放受限读写。"))), systemImage: "info.circle")
                         .font(.callout).foregroundStyle(.secondary)
                 } else if let foreign = volume.foreignDriver {
-                    // Another driver answers for this mount: the Finder errors there are not Volisle's.
-                    ForeignDriverSteps(driver: foreign.name, mounted: volume.mountURL != nil, eject: eject)
+                    ForeignDriverSteps(driver: foreign, canEject: volume.mountURL != nil, eject: eject)
                 } else if volume.mountState == .unmounted {
                     Text("这个卷尚未挂载，可前往“磁盘工具”查看。")
                         .font(.callout).foregroundStyle(.secondary)
@@ -905,27 +905,27 @@ struct VolumeDetail: View {
     }
 }
 
-/// A disk another NTFS driver holds: who answers for it, and the three steps
-/// to hand it to Volisle. Switching the other driver off is not enough on its
-/// own: the disk stays with it until it is ejected and connected again.
+/// Show how to switch to Volisle after another NTFS driver is detected.
 struct ForeignDriverSteps: View {
-    let driver: String
-    let mounted: Bool
+    let driver: ForeignNTFSDriver
+    let canEject: Bool
     let eject: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("这块盘现在由“\(driver)”挂载，盘屿没有接管它，读写和权限都由“\(driver)”负责。", systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.orange)
             Text("想改用盘屿，按顺序做三步：").font(.callout.weight(.medium))
-            step(1, Text("推出这块盘")) {
-                Button("推出") { eject() }.disabled(!mounted)
+            if canEject {
+                step(1, Text("推出这块盘")) {
+                    Button("推出") { eject() }
+                }
+            } else {
+                step(1, Text("在“磁盘工具”中安全推出这块盘")) { EmptyView() }
             }
-            step(2, Text("在“文件系统扩展”里关掉“\(driver)”（或退出这个工具）")) {
-                Button("打开文件系统扩展设置") { SetupLinks.fileSystemExtensions() }
+            step(2, Text(driver.disableInstructions)) {
+                if driver.usesFileSystemExtensionSettings {
+                    Button("打开文件系统扩展设置") { SetupLinks.fileSystemExtensions() }
+                }
             }
-            step(3, Text("重新插上这块盘，盘屿会自动开启读写")) { EmptyView() }
-            Text("只关掉开关还不够：拔下重插之前，这块盘会一直挂在“\(driver)”上。两个工具都开着时，系统可能每次都把盘交给“\(driver)”。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            step(3, Text("重新插上这块盘，在盘屿中查看挂载状态")) { EmptyView() }
         }
         .padding(14)
         .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))

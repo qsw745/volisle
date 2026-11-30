@@ -88,7 +88,7 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
     /// starting from a mounted disk is the ordinary, well-tested path.
     private var firstSeen: [UUID: ContinuousClock.Instant] = [:]
     private var graceWakes: Set<UUID> = []
-    /// Connections already logged as skipped because another NTFS driver holds them.
+    /// Connections already logged as skipped because a foreign NTFS driver was detected.
     private var reportedForeign: Set<UUID> = []
     private let automountGrace: Duration
     private static let maximumDeferrals = 6
@@ -129,7 +129,7 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
         // Said once per connection, so a report shows why nothing happened.
         for volume in volumes where volume.isExternal && !volume.isProtected {
             guard let driver = volume.foreignDriver, reportedForeign.insert(volume.identity.connection).inserted else { continue }
-            autoMountLog.notice("跳过一块 NTFS 盘：它由其他驱动挂载（\(driver.kind, privacy: .public)），盘屿不接管")
+            autoMountLog.notice("检测到其他 NTFS 驱动标识（\(driver.kind, privacy: .public)），跳过自动挂载")
         }
         for volume in volumes where firstSeen[volume.identity.connection] == nil {
             firstSeen[volume.identity.connection] = .now

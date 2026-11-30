@@ -26,8 +26,9 @@ public enum DiskReadiness {
         public var extensionReason: String
         public var isNTFS: Bool
         public var isUnrecognizedWindows: Bool
-        /// The other NTFS driver that mounted this disk (e.g. "TT NTFS").
-        public var foreignDriver: String?
+        /// Another NTFS driver detected on this disk.
+        public var foreignDriver: ForeignNTFSDriver?
+        public var mountState: MountState
         /// Why this disk stays read-only by design (write-protected, not USB…).
         public var designRefusal: String?
         /// The disks holding every read-write place, already quoted and joined (“A”和“B”).
@@ -39,12 +40,13 @@ public enum DiskReadiness {
         public var diskErrors: DiskErrors = .notChecked
         public init(helper: HelperServiceController.State, helperError: String? = nil, fullDiskAccess: Bool?,
                     extensionAvailable: Bool, extensionReason: String, isNTFS: Bool, isUnrecognizedWindows: Bool = false,
-                    foreignDriver: String? = nil, designRefusal: String? = nil, writeHolder: String? = nil, writable: Bool, lastFailure: HelperDiskFailure? = nil,
+                    foreignDriver: ForeignNTFSDriver? = nil, mountState: MountState = .unknown,
+                    designRefusal: String? = nil, writeHolder: String? = nil, writable: Bool, lastFailure: HelperDiskFailure? = nil,
                     diskErrors: DiskErrors = .notChecked) {
             self.helper = helper; self.helperError = helperError; self.fullDiskAccess = fullDiskAccess
             self.extensionAvailable = extensionAvailable; self.extensionReason = extensionReason
             self.isNTFS = isNTFS; self.isUnrecognizedWindows = isUnrecognizedWindows
-            self.foreignDriver = foreignDriver; self.designRefusal = designRefusal
+            self.foreignDriver = foreignDriver; self.mountState = mountState; self.designRefusal = designRefusal
             self.writeHolder = writeHolder; self.writable = writable; self.lastFailure = lastFailure
             self.diskErrors = diskErrors
         }
@@ -130,8 +132,11 @@ public enum DiskReadiness {
     private static func disk(_ inputs: Inputs) -> Item {
         let title = String(localized: "这块盘")
         if let driver = inputs.foreignDriver {
-            return .init(id: "disk", title: title, status: .problem, detail: ForeignNTFSDriver.handOver(driver),
-                         action: .fileSystemExtensions)
+            let status = driver.status(mountState: inputs.mountState)
+            let instructions = driver.disableInstructions
+            return .init(id: "disk", title: title, status: .problem,
+                         detail: String(localized: "\(status)。想改用盘屿，请在“磁盘工具”中安全推出这块盘，\(instructions)，然后重新插上。"),
+                         action: driver.usesFileSystemExtensionSettings ? .fileSystemExtensions : nil)
         }
         if let refusal = inputs.designRefusal {
             return .init(id: "disk", title: title, status: .problem, detail: refusal, action: nil)

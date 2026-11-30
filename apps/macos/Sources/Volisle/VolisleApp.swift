@@ -156,7 +156,7 @@ struct DiskMenu: View {
         if volumes.isEmpty { Text("未连接 NTFS 磁盘") }
         ForEach(volumes) { volume in
             Menu(volume.name) {
-                if let foreign = volume.foreignDriver { Text("由 \(foreign.name) 接管，盘屿未处理") }
+                if let foreign = volume.foreignDriver { Text(foreign.status(mountState: volume.mountState)) }
                 Button("打开 Finder") {
                     Task {
                         error = nil

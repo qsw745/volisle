@@ -565,10 +565,7 @@
 "介质错误 %lld 次（%lld 处），其他错误 %lld 次" = "%lld medium errors (%lld places), %lld other errors";
 "无法核对" = "could not be checked";
 "其他 NTFS 工具" = "another NTFS tool";
-"这块盘现在交给了“%@”，盘屿没有接管它，读写和权限都由“%@”负责。想改用盘屿：先推出这块盘，再到“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”中关掉“%@”（或退出这个工具），然后重新插上。两个工具都开着时，系统可能每次都把盘交给“%@”。" = "This disk was handed to “%@”, not Volisle, so writing and permissions here are up to “%@”. To use Volisle instead, eject the disk, turn off “%@” in System Settings → General → Login Items & Extensions → File System Extensions (or quit that tool), then plug the disk in again. While both are on, macOS may keep giving the disk to “%@”.";
-"由 %@ 接管" = "Handled by %@";
 "打开文件系统扩展设置" = "Open File System Extensions Settings";
-"由 %@ 接管，盘屿未处理" = "Handled by %@, not by Volisle";
 "Windows 在这块盘上还有没做完的维护（例如被中断的磁盘检查），只有 Windows 能完成，盘屿没有做任何修改。请接回 Windows 打开一次，安全弹出后再插回。" = "Windows has unfinished maintenance on this disk (such as an interrupted disk check) that only Windows can complete. Volisle changed nothing. Connect it to Windows, open it once, eject it safely, then connect it again.";
 "这块盘的 NTFS 日志读不出来或无法按顺序补写，盘屿不能代替 Windows 恢复，没有做任何修改。请接回 Windows 打开一次，用“安全删除硬件”弹出后再插回。" = "This disk’s NTFS log can’t be read or replayed in order, so Volisle can’t recover it in place of Windows. Nothing was changed. Connect it to Windows, open it once, eject it with “Safely Remove Hardware”, then connect it again.";
 "补写或之后的检查没有通过，盘屿已经把这块盘原样还原，没有留下任何改动。盘里的文件仍可只读打开和拷出；请接回 Windows 打开一次，安全弹出后再插回。" = "The replay or the check after it didn’t pass, so Volisle put the disk back exactly as it was; no changes were left. Files can still be opened and copied read-only. Connect it to Windows, open it once, eject it safely, then connect it again.";
@@ -651,9 +648,6 @@
 "想改用盘屿，按顺序做三步：" = "To use Volisle instead, follow these three steps:";
 "推出这块盘" = "Eject this disk";
 "在“文件系统扩展”里关掉“%@”（或退出这个工具）" = "Turn off “%@” in File System Extensions (or quit that tool)";
-"重新插上这块盘，盘屿会自动开启读写" = "Connect the disk again; Volisle turns on write access automatically";
-"只关掉开关还不够：拔下重插之前，这块盘会一直挂在“%@”上。两个工具都开着时，系统可能每次都把盘交给“%@”。" = "Turning the switch off isn’t enough: until it’s unplugged and connected again, the disk stays mounted by “%@”. While both are on, macOS may keep giving the disk to “%@”.";
-"这块盘现在由“%@”挂载，盘屿没有接管它，读写和权限都由“%@”负责。" = "This disk is mounted by “%@”, not Volisle, so writing and permissions here are up to “%@”.";
 
 "另一块和这块一模一样的盘（例如克隆出来的盘）正在读写，两块盘的 NTFS 序列号相同，同一时间只能写其中一块。这块盘保持只读，数据不受影响；先推出另一块再开启读写。" = "Another disk identical to this one (a cloned disk, for example) is being written. Both have the same NTFS serial number, so only one of them can be written at a time. This disk stays read-only and its data is safe; eject the other disk first, then turn on writing.";
 "同一时间最多为 %lld 块 NTFS 盘开启读写。%@正在读写，推出其中一块后这块盘才能开启。" = "Up to %lld NTFS disks can be written at a time. %@ are being written; eject one of them first to turn on writing for this disk.";
@@ -768,3 +762,16 @@
 "未能取得完整的照片或视频原片，未开始拷贝。请检查网络和 Mac 的可用空间后重试。" = "The original photo or video could not be fully retrieved. Copying has not started. Check your network and free space on your Mac, then try again.";
 "无法读取全部所选照片或视频，请重新选择，并检查照片访问权限。" = "Some selected photos or videos could not be read. Select them again and check Photos access.";
 "相册导出的暂存文件无法核对，已停止处理。请重试；若仍出现，请导出诊断联系支持。" = "The staged Photos export could not be verified, so processing stopped. Try again. If this continues, export diagnostics and contact support.";
+"iBoysoft NTFS（赤友 NTFS 助手）" = "iBoysoft NTFS";
+"由 %@ 挂载" = "Mounted by %@";
+"检测到 %@，此卷已挂载" = "%@ detected. This volume is mounted.";
+"检测到 %@，此卷尚未挂载" = "%@ detected. This volume is not mounted.";
+"检测到 %@" = "%@ detected";
+"在“Paragon NTFS → 偏好设置 → 通用”中停用驱动" = "Disable the driver in Paragon NTFS → Preferences → General";
+"在“系统设置 → Microsoft NTFS by Tuxera”中停用或移除它" = "Disable or remove it in System Settings → Microsoft NTFS by Tuxera";
+"退出正在挂载 NTFS 的工具（如 Mounty、Hasleo、BuhoNTFS、NTFSTool 等）并关闭其自动挂载" = "Quit the tool mounting NTFS (such as Mounty, Hasleo, BuhoNTFS, or NTFSTool) and turn off its auto-mount";
+"打开“%@”停用或移除它（若已删掉软件，请清理 /Library/Filesystems/%@ 并重启 Mac）" = "Open “%@” to disable or remove it (if the app was already deleted, remove /Library/Filesystems/%@ and restart your Mac)";
+"退出或移除“%@”并关闭自动挂载；如果它在“文件系统扩展”列表里，也在那里关掉" = "Quit or remove “%@” and turn off auto-mount; if it appears in File System Extensions, turn it off there too";
+"%@。想改用盘屿，请在“磁盘工具”中安全推出这块盘，%@，然后重新插上。" = "%@. To switch to Volisle, eject this disk in Disk Utility. %@, then reconnect the disk.";
+"在“磁盘工具”中安全推出这块盘" = "Safely eject this disk in Disk Utility";
+"重新插上这块盘，在盘屿中查看挂载状态" = "Reconnect this disk and check its mount status in Volisle";
