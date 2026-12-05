@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.13 · November 30, 2026</h2><ul>
+<li>Improved: Better identification of third-party NTFS tools (including iBoysoft NTFS, Tuxera NTFS, Paragon NTFS, macFUSE, TT NTFS, and xNTFS), distinguishing whether a detected volume is mounted or unmounted.</li>
+<li>Fixed: Legacy third-party drivers (such as /Library/Filesystems/ bundles, Tuxera, and macFUSE) do not appear in macOS File System Extensions. Volisle now gives driver-specific disable or cleanup steps instead of always sending you to File System Extensions Settings.</li>
+</ul>
 <h2>0.9.12 · November 17, 2026</h2><ul>
 <li>Fixed an issue where some mounted NTFS volumes were hidden on the Finder desktop. Hidden files and folders on the volume continue to be hidden.</li>
 </ul>

@@ -14,6 +14,8 @@ struct MainView: View {
     var refreshRuntime: () async -> Void
     @State private var showSetup = false
     @State private var setupOffered = false
+    @State private var showMoveToApplications = false
+    @State private var moveOffered = false
     @State private var selection: VolumeIdentity?
     @State private var operationError: String?
     @State private var checkingVolume: VolumeSnapshot?
@@ -192,7 +194,18 @@ struct MainView: View {
             // Not while the setup sheet says the same. Texts here use lineLimit, not
             // fixedSize: measured at a tiny width inside NavigationSplitView it grew the
             // whole window content past both edges (columns shifted under the title bar).
-            if let reason = setupReason, !showSetup {
+            if installMoveReason != nil, !showMoveToApplications {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.title3).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("请先把盘屿移到“应用程序”文件夹").font(.headline)
+                        Text("当前正在安装包或临时位置中运行，移到“应用程序”文件夹后才能启用文件系统扩展。").font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                    Spacer()
+                    Button("移到“应用程序”…") { showMoveToApplications = true }.buttonStyle(.borderedProminent)
+                }.padding(14).background(.bar)
+                Divider()
+            } else if let reason = setupReason, !showSetup {
                 // First launch: without this, a new user only sees "insert a disk"
                 // and never learns that setup is unfinished.
                 HStack(alignment: .center, spacing: 12) {
@@ -340,7 +353,13 @@ struct MainView: View {
 
     var body: some View {
         diskContent
-        .onAppear { selectIfNeeded(volumes.map(\.id)) }
+        .onAppear {
+            selectIfNeeded(volumes.map(\.id))
+            if installMoveReason != nil, !moveOffered {
+                moveOffered = true
+                showMoveToApplications = true
+            }
+        }
         .onDisappear { copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil) }
         .sheet(isPresented: $photos.showingPicker, onDismiss: { photos.finishSelection(nil) }) {
             PhotoExportPickerSheet(complete: photos.finishSelection)
@@ -362,7 +381,7 @@ struct MainView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in bitLocker.refreshMounts() }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in
             copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil)
-            showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil
+            showMoveToApplications = false; showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil
             if !recovering { showRecovery = false }  // erasing closes itself when it is not working
             // Open confirmations hold a quit back as sheets do.
             writingVolume = nil; checkingVolume = nil; ejecting = nil; markerTarget = nil
@@ -456,6 +475,11 @@ struct MainView: View {
                                  finished: { Task { await writeAfterRecovery(target) } },
                                  recheck: { Task { await clearCheckMarker(target) } })
         }
+        .sheet(isPresented: $showMoveToApplications) {
+            if let reason = installMoveReason {
+                MoveToApplicationsView(reason: reason)
+            }
+        }
         .sheet(isPresented: $showSetup) {
             SetupGuideView(helperService: helperService, engineStatus: engineStatus, refreshRuntime: refreshRuntime)
         }
@@ -477,8 +501,14 @@ struct MainView: View {
             VolumeInfoView(volume: selected, engineStatus: engineStatus, bitLocker: selected.map(bitLocker.isBitLocker) ?? false)
         }
     }
+    private var installMoveReason: AppInstallLocation.Reason? {
+        if UserDefaults.standard.bool(forKey: "VolislePreviewMoveToApplications") { return .readOnlyVolume }
+        if case .needsMove(let reason) = AppInstallLocation.current() { return reason }
+        return nil
+    }
     private func offerSetup() {
         let forced = UserDefaults.standard.bool(forKey: "VolisleShowSetupGuide")  // support and screenshots
+        guard forced || installMoveReason == nil else { return }
         guard !setupOffered, forced || (setupReason != nil && helperService.hasChecked &&
               engineStatus.checkedAt != nil && !engineStatus.isChecking) else { return }
         setupOffered = true; showSetup = true

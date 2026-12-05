@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.13 · 2026 年 11 月 30 日</h2><ul>
+<li>改进：更准确地识别常见第三方 NTFS 工具（如 iBoysoft / 赤友 NTFS 助手、Tuxera、Paragon、macFUSE、TT NTFS、xNTFS 等），并区分磁盘“已挂载”与“尚未挂载”的状态。</li>
+<li>修复：部分第三方驱动（如传统内核驱动、/Library/Filesystems/ 下的文件系统插件、Tuxera、macFUSE）并不会出现在 macOS 的“文件系统扩展”列表里。盘屿现在会按对应软件的实际方式给出停用或清理指引，不再一律提示去“文件系统扩展”里关闭。</li>
+</ul>
 <h2>0.9.12 · 2026 年 11 月 17 日</h2><ul>
 <li>修复部分 NTFS 卷挂载成功后不显示在 Finder 桌面的问题。卷内隐藏文件和文件夹的行为保持一致。</li>
 </ul>
