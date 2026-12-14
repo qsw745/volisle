@@ -78,6 +78,19 @@ struct HelperWriteLifecycleTests {
         #expect(await backend.restoredID == id)
         #expect(await backend.restoredLocation?.path == "/Volumes/测试卷")
     }
+    @Test(arguments: [HelperDiskFailure.extensionUnavailable, .mountTimedOut, .ntfsDirty])
+    func refusedMountRestoresAndPreservesCause(_ reason: HelperDiskFailure) async throws {
+        let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
+        let backend = WriteDisk(journal: journal, failAfterMount: true, mountFailure: reason)
+        let service = try HelperMountCycleService(journal: journal, backend: backend, bootSession: "boot")
+        let id = UUID()
+        _ = try await service.startWrite(id: id, disk: disk(), uid: 501)
+        let result = try await wait(service, id: id)
+        #expect(result.phase == .finished && result.failure == reason)
+        #expect(try journal.read()?.failure == reason)
+        #expect(await backend.state == .readOnly)
+        #expect(await backend.restoreWriteCount == 1)
+    }
     @Test func writableMountFailureAlwaysEntersWriteAwareRecovery() async throws {
         let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
         let backend = WriteDisk(journal: journal, failAfterMount: true)
@@ -183,8 +196,10 @@ private actor WriteDisk: HelperWritableMountBackend {
     var restoredID: UUID?
     var restoredLocation: HelperWriteMountLocation?
     let failAfterMount: Bool
+    let mountFailure: HelperDiskFailure
     var failRestore: Bool
-    init(journal: HelperMountJournal, failAfterMount: Bool = false, failRestore: Bool = false) {
+    init(journal: HelperMountJournal, failAfterMount: Bool = false, failRestore: Bool = false, mountFailure: HelperDiskFailure = .unavailable) {
+        self.mountFailure = mountFailure
         self.journal = journal; self.failAfterMount = failAfterMount; self.failRestore = failRestore
     }
     var disconnected = false
@@ -218,7 +233,7 @@ private actor WriteDisk: HelperWritableMountBackend {
               saved.id == operation.id, saved.ownerUID == 501, state == .unmounted,
               saved.writeLocation?.path == "/Volumes/测试卷", saved.writeLocation == operation.writeLocation else { throw HelperDiskFailure.invalidRequest }
         state = .readWrite; writeCount += 1
-        if failAfterMount { throw HelperDiskFailure.unavailable }
+        if failAfterMount { throw mountFailure }
     }
     func restoreWrite(_ operation: HelperMountOperation) throws {
         guard let saved = try journal.read(), saved.phase == .restoring, saved.id == operation.id,

@@ -85,7 +85,7 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     case notBitLocker, bitLockerWrongSecret, bitLockerUnsupported, bitLockerInspectionFailed
     /// Turning on writing: the system mount through Volisle's extension failed,
     /// or it succeeded but the extension kept the disk read-only.
-    case mountFailed, writeNotEnabled
+    case mountFailed, writeNotEnabled, extensionUnavailable, mountTimedOut
     /// Unplugged while writing, and the automatic rollback at reconnection did
     /// not go ahead: the disk held something it could not account for (or its
     /// records on this Mac are damaged), or it could not be done just now.
@@ -111,7 +111,9 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     case markHalfWritten
     public var errorDescription: String? {
         switch self {
-        case .mountFailed: String(localized: "盘屿没能以读写方式挂载这块盘，磁盘仍可只读使用，数据不受影响。请重启 Mac 后重新插入；仍然出现时，请在设置 → 支持中导出诊断并反馈。")
+        case .extensionUnavailable: String(localized: "macOS 未能加载或调用盘屿的文件系统扩展。请在“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”确认已开启“盘屿 NTFS”。若已开启，请在盘屿设置中导出诊断。")
+        case .mountTimedOut: String(localized: "挂载超时，未能确认读写已开启。请勿直接拔盘，等磁盘状态核验结束后再安全推出。若反复超时，请导出诊断。")
+        case .mountFailed: String(localized: "盘屿没能以读写方式挂载这块盘。请点“读写不了？检查一下”。若问题仍在，请在设置 → 支持中导出诊断。")
         case .writeNotEnabled: String(localized: "盘屿的文件系统扩展没有为这块盘开启写入，磁盘保持只读，数据不受影响。请确认磁盘或读卡器的写保护开关没有锁上；如果这块盘上次写入时被直接拔掉，请接回 Windows 打开一次，安全弹出后再插回。")
         case .interruptedWriteUnverified: String(localized: "这块盘上次读写时被直接断开。插回后盘屿要先把盘恢复到断开前的一致状态，但恢复前的安全核对没有通过，为保护数据保持只读，没有做任何修改。盘里的文件仍可只读打开和拷出。请在设置 → 支持中导出诊断并反馈；急用时可以接回 Windows 检查磁盘（属性 → 工具 → 检查），安全弹出后再插回。")
         case .interruptedWriteRetry: String(localized: "这块盘上次读写时被直接断开，盘屿这次没能完成恢复，磁盘保持只读，数据不受影响。请拔下后重新插入再试；仍然出现时，请在设置 → 支持中导出诊断并反馈。")
@@ -136,7 +138,7 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
         case .permissionDenied: String(localized: "系统尚未允许后台组件读取此磁盘。")
         case .unsupportedFileSystem: String(localized: "该分区没有有效的 NTFS 引导标识。")
         case .unsupportedPartition: String(localized: "只能在 Windows 数据分区中写入 NTFS。")
-        case .checkFoundProblems: String(localized: "检查发现这块盘的文件记录有问题，没有做任何修改。盘里的文件仍可以只读打开和拷出；要恢复读写，请在 Windows 中检查磁盘（属性 → 工具 → 检查）。")
+        case .checkFoundProblems: String(localized: "NTFS 文件记录检查未通过。请先将能读取的重要文件备份到其他磁盘，再到 Windows 中检查磁盘（属性 → 工具 → 检查）。")
         case .checkReadFailed: String(localized: "检查时有一部分内容读不出来（可能是坏扇区，或数据线、USB 接口不稳），检查没有完成，没有做任何修改。可以换根数据线或换个接口再试，或在 Windows 中检查磁盘（属性 → 工具 → 检查）。")
         case .busy: String(localized: "磁盘正被其他程序使用，暂时无法完成。请关闭正在使用盘内文件的应用后重试；磁盘仍可正常使用，数据不受影响。")
         case .markHalfWritten: String(localized: "这块盘上次用完后没有推出就被拔下，“需要检查”的标记只写了一半，所以现在无法读写，盘里的文件不受影响。可以点右边的“在 Mac 上检查…”：盘屿会先把标记写完整，再检查整块盘，没有发现问题就开启读写；也可以在 Windows 中检查磁盘（属性 → 工具 → 检查），安全弹出后再插回。")
@@ -148,7 +150,20 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     /// `mount` reports the file system component's refusal on stderr. Only
     /// these fixed reasons are recognized; nothing else from the text crosses XPC.
     static func mountRefusal(_ stderr: String, bitLockerWrite: Bool = false) -> Self? {
-        guard let line = stderr.split(separator: "\n").first(where: {
+        let lines = stderr.split(separator: "\n")
+        // An explicit NTFS refusal takes priority over any secondary system errors.
+        if let refusal = safetyRefusal(lines, bitLockerWrite: bitLockerWrite) { return refusal }
+        if lines.contains(where: { line in
+            let message = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if message == "mount: File system named volisle not found" { return true }
+            return (message.hasPrefix("mount: Loading resource:") || message.hasPrefix("mount: Probing resource:"))
+                && message.contains("com.apple.extensionKit.errorDomain")
+        }) { return .extensionUnavailable }
+        return nil
+    }
+
+    private static func safetyRefusal(_ lines: [Substring], bitLockerWrite: Bool) -> Self? {
+        guard let line = lines.first(where: {
             $0.contains("Operation ended with error:") || $0.contains("Final mount step ended with error:")
         }) else { return nil }
         // Reasons the extension tags; the token, not the words around it, decides.

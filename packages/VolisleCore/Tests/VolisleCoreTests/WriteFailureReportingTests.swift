@@ -44,12 +44,14 @@ func verifiedWritableMountOnLegacyKernel() throws {
         path: point, kernelReflectsFlags: true) == URL(filePath: point))
 }
 
-@Test("两种新失败各有具体提示，不再落到“无法核对当前磁盘”")
+@Test("分别说明挂载失败的处理办法，不笼统保证文件完好")
 func specificMessages() throws {
     let generic = try #require(HelperDiskFailure.unavailable.errorDescription)
-    for failure in [HelperDiskFailure.mountFailed, .writeNotEnabled] {
+    for (failure, hint) in [(HelperDiskFailure.mountFailed, "检查一下"), (.writeNotEnabled, "写保护"),
+                            (.extensionUnavailable, "文件系统扩展"), (.mountTimedOut, "请勿直接拔盘")] {
         let text = try #require(failure.errorDescription)
-        #expect(text != generic && text.contains("数据不受影响"))
+        #expect(text != generic && text.contains(hint))
+        if failure != .writeNotEnabled { #expect(!text.contains("数据不受影响")) }
         #expect(HelperDiskFailure.from(failure) == failure)
         #expect(try JSONDecoder().decode(HelperDiskFailure.self, from: JSONEncoder().encode(failure)) == failure)
     }

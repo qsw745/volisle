@@ -244,6 +244,18 @@ import Testing
         #expect(client.lastError?.contains("重启 Mac") == true)
         #expect(store.value != nil && !client.isWritable(target))
     }
+    @Test func followsSlowRestorationUntilTypedTimeoutIsVerified() async {
+        let backend = ClientBackend(), store = ClientStore()
+        backend.failure = .mountTimedOut
+        backend.restorationPolls = 65
+        let client = MountCycleClient(backend: backend, store: store, gate: DeviceOperationGate())
+        await client.refresh()
+        let target = volume()
+        await client.startWrite(target, resolver: ClientResolver(value: target))
+        #expect(backend.verified && backend.restorationPolls == 0)
+        #expect(client.lastError == HelperDiskFailure.mountTimedOut.errorDescription)
+        #expect(!client.blocksActions && !client.needsAttention && store.value == nil)
+    }
     @Test func refusedWriteReasonSurvivesLaterReconciliation() async {
         let backend = ClientBackend(), store = ClientStore()
         backend.failure = .ntfsDirty
@@ -532,6 +544,7 @@ private struct ClientResolver: VolumeResolver {
     /// Records finish with this failure (a refused write), and `.latest` returns the last record.
     var failure: HelperDiskFailure?
     private var last: HelperMountOperation?
+    var restorationPolls = 0
     var verified = false
     var actions: [HelperMountCommand.Action] = []
     var ids: [UUID?] = []
@@ -567,6 +580,11 @@ private struct ClientResolver: VolumeResolver {
                 writeAccessAvailable: false, fileSystemHealthChecked: false))
         if phase == .writeMounted { record.purpose = .readWrite }
         if command.action == .recover && recoverRefusedBusy { record.recoveryFailure = .busy }
+        if restorationPolls > 0 {
+            restorationPolls -= 1
+            record.purpose = .readWrite
+            record.phase = .restoring
+        }
         if let failure { record.purpose = .readWrite; record.failure = failure; last = record }
         return record
     }

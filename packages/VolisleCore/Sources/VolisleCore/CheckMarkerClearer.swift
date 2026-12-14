@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CryptoKit
 
 /// The Mac-side answer to a disk that is read-only only because NTFS marks it
 /// "needs check" (for people without a Windows PC). The root helper walks the
@@ -12,11 +13,12 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
     /// The check found only what "Repair on This Mac" may be able to remove:
     /// stale folder entries. Nothing was changed. Carries the technical detail.
     case staleEntries(String)
+    case unreadableRecord(String)
     public var errorDescription: String? {
         switch self {
         case .unsupported: String(localized: "只能检查外接磁盘上的 NTFS 分区。")
         case .unmountFailed(let reason): String(localized: "无法卸载这块盘，没有做任何修改：\(reason)。请关闭正在使用盘内文件的应用后重试。")
-        case .failed(let reason): reason
+        case .failed(let reason), .unreadableRecord(let reason): reason
         case .remountFailed(let reason):
             String(localized: "磁盘处理已完成，但系统未能重新挂载这块盘。请先导出诊断，不要重复修复。") + "\n" + reason
         case .staleEntries(let detail):
@@ -68,6 +70,8 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
         switch result {
         case .success(let items): return items
         case .failure(let refusal as CheckMarkerRefusal) where refusal.isStaleEntry: throw .staleEntries(refusal.detail)
+        case .failure(let refusal as CheckMarkerRefusal) where refusal.unreadableRecord:
+            throw .unreadableRecord(refusal.localizedDescription)
         case .failure(let error): throw .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
@@ -82,5 +86,40 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
             output = result.output
         }
         return output.split(separator: "\n").last.map(String.init) ?? String(localized: "未知错误")
+    }
+}
+
+/// A past finding is informational only. Do not store the record, volume name,
+/// raw identifiers or path. A transient device number is never a lookup key.
+@MainActor @Observable public final class CheckWarningHistory {
+    private static let key = "NTFSUnreadablePartitions.v1"
+    private let defaults: UserDefaults
+    private var dates: [String: Date]
+    private var transient = Set<UUID>()
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        dates = defaults.dictionary(forKey: Self.key) as? [String: Date] ?? [:]
+    }
+
+    private func digest(_ identity: VolumeIdentity) -> String? {
+        guard let key = identity.resumeKey else { return nil }
+        return Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
+    }
+
+    public func contains(_ identity: VolumeIdentity) -> Bool {
+        guard let key = digest(identity) else { return transient.contains(identity.connection) }
+        return dates[key].map { $0.timeIntervalSinceNow > -30 * 86400 } ?? false
+    }
+
+    public func setUnreadable(_ value: Bool, for identity: VolumeIdentity) {
+        guard let key = digest(identity) else {
+            if value { transient.insert(identity.connection) } else { transient.remove(identity.connection) }
+            return
+        }
+        guard value || dates[key] != nil else { return }
+        dates = dates.filter { $0.value.timeIntervalSinceNow > -30 * 86400 }
+        dates[key] = value ? Date() : nil
+        defaults.set(dates, forKey: Self.key)
     }
 }

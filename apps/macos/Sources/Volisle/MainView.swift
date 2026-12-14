@@ -29,6 +29,7 @@ struct MainView: View {
     /// The disk whose read-write conditions are shown ("Can't write to this disk?").
     @State private var checkingDisk: VolumeSnapshot?
     @State private var markerClearer = CheckMarkerClearer()
+    @State private var checkWarnings = CheckWarningHistory()
     /// "Recover on This Mac" for a disk Windows let go of without Safe Removal.
     @State private var windowsLog = WindowsLogRecoverer()
     @State private var windowsLogTarget: CheckMarkerTarget?
@@ -133,7 +134,7 @@ struct MainView: View {
         guard let bsd, CheckMarkerClearer.applies(toPartition: bsd) else { return nil }
         let known = discovery.volumes.first { $0.bsdName == bsd }
         return CheckMarkerTarget(bsdName: bsd, name: known?.name ?? bsd, volumeUUID: known?.identity.volumeUUID,
-                                 markHalfWritten: bottomMessage == HelperDiskFailure.markHalfWritten.errorDescription)
+                                 markHalfWritten: bottomMessage == HelperDiskFailure.markHalfWritten.errorDescription, identity: known?.identity)
     }
     /// The last refused operation on this disk: its own session's, or the
     /// daemon's newest (which survives a relaunch).
@@ -159,7 +160,7 @@ struct MainView: View {
     }
     private func checkTarget(for volume: VolumeSnapshot) -> CheckMarkerTarget {
         CheckMarkerTarget(bsdName: volume.bsdName, name: volume.name, volumeUUID: volume.identity.volumeUUID,
-                          markHalfWritten: refusal(for: volume)?.failure == .markHalfWritten)
+                          markHalfWritten: refusal(for: volume)?.failure == .markHalfWritten, identity: volume.identity)
     }
     private var groups: [String] { Array(Set(volumes.map(\.deviceGroup))).sorted() }
     private var diskContent: some View {
@@ -261,6 +262,7 @@ struct MainView: View {
                     }, needsCheck: markedNeedsCheck(selected), checkOnMac: { markerTarget = checkTarget(for: selected) },
                        unpluggedFromWindows: unpluggedFromWindows(selected), recoverOnMac: { windowsLogTarget = checkTarget(for: selected) },
                        writeRefusal: DailyWriteAvailability.refusal(selected)?.errorDescription,
+                       unreadableRecord: checkWarnings.contains(selected.identity),
                        copyJobs: copies.jobs.filter { $0.plan.diskKey == selected.identity.resumeKey },
                        copies: copies, copyToDisk: { urls in startCopy(to: selected, sources: urls) }, choosingCopy: choosingCopy,
                        exportPhotos: { startPhotoExport(to: selected) },
@@ -289,6 +291,9 @@ struct MainView: View {
                         // English runs longer than Chinese: room for the whole advice, and copyable.
                         Text(message).lineLimit(7).textSelection(.enabled)
                         Spacer()
+                        if barCycle?.operation?.failure == .extensionUnavailable && !mountCycle.isBusy && !mountCycle.needsAttention {
+                            Button("打开文件系统扩展设置") { SetupLinks.fileSystemExtensions() }
+                        }
                         if let target = checkMarkerTarget {
                             Button("在 Mac 上检查…") { markerTarget = target }
                         }
@@ -393,6 +398,9 @@ struct MainView: View {
         // Mounts made outside this window (another unlock, a command line) send no notification.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in bitLocker.refreshMounts() }
 
+        .onChange(of: volumes.filter { mountCycle.isWritable($0) }.map(\.identity), initial: true) { _, writable in
+            for identity in writable { checkWarnings.setUnreadable(false, for: identity) }
+        }
         .onChange(of: volumes.map(\.id)) { _, ids in selectIfNeeded(ids) }
         .alert("无法完成操作", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
             Button("知道了", role: .cancel) { operationError = nil }
@@ -580,7 +588,11 @@ struct MainView: View {
     }
     private func clearCheckMarker(_ volume: CheckMarkerTarget) async {
         do {
+            guard let identity = volume.identity, discovery.volumes.contains(where: {
+                $0.bsdName == volume.bsdName && $0.identity == identity
+            }) else { throw VolumeError.identityChanged }
             let items = try await markerClearer.run(partition: volume.bsdName)
+            checkWarnings.setUnreadable(false, for: identity)
             autoMount.clearMessage()
             markerResult = items > 0
                 ? String(localized: "已检查 \(items) 个文件和文件夹，没有发现问题，已清除“需要检查”标记。")
@@ -593,6 +605,9 @@ struct MainView: View {
                DailyWriteAvailability.allows(fresh) {
                 await mountCycle.startWrite(fresh, resolver: discovery)
             }
+        } catch CheckMarkerError.unreadableRecord(let message) {
+            if let identity = volume.identity { checkWarnings.setUnreadable(true, for: identity) }
+            operationError = message
         } catch CheckMarkerError.staleEntries(let detail) {
             // Nothing was changed; this kind can be repaired on the Mac.
             staleOfferMessage = CheckMarkerError.staleEntries(detail).errorDescription ?? detail
@@ -800,6 +815,7 @@ struct VolumeDetail: View {
     var recoverOnMac: () -> Void = {}
     /// Why this disk stays read-only by design (write protected, not USB…).
     var writeRefusal: String? = nil
+    var unreadableRecord = false
     /// Copies onto this disk that Volisle runs (they continue after an unplug).
     var copyJobs: [CopyQueue.Job] = []
     var copies: CopyQueue? = nil
@@ -890,6 +906,10 @@ struct VolumeDetail: View {
                 if let preparation = photoPreparation {
                     PhotoExportPreparationView(assetCount: preparation.assetCount, completedResources: preparation.completedResources,
                         resourceCount: preparation.resourceCount, fraction: preparation.fraction, cancel: cancelPhotoPreparation)
+                }
+                if volume.isNTFS, unreadableRecord, !controlledWrite {
+                    Label(CheckMarkerRefusal.unreadableMessage, systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
                 }
                 if volume.isNTFS, backgroundNeedsAttention {
                     Label(writeRecoveryMessage ?? String(localized: "磁盘当前无法写入，请按恢复提示处理。"), systemImage: "exclamationmark.circle")
@@ -986,4 +1006,5 @@ struct CheckMarkerTarget: Equatable {
     /// The "needs check" mark reached only one of its two places: the check
     /// first writes it to the other, which the confirmation has to say.
     var markHalfWritten = false
+    var identity: VolumeIdentity?
 }

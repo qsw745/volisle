@@ -3,6 +3,11 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.16 · 2026 年 12 月 14 日</h2><ul>
+<li>盘屿会单独识别每个 BitLocker 分区。对于可验证且仅有明文保护器的分区，可以手动选择只读打开。仅支持恢复密钥的分区会提示使用恢复密钥。</li>
+<li>如果 Windows 尚未完成加密或解密，盘屿会提示先在 Windows 确认状态，避免反复尝试解锁或写入。</li>
+<li>改进挂载失败时的提示和诊断记录，帮助区分只读检查和挂载阶段的错误。</li>
+</ul>
 <h2>0.9.14 · 2026 年 12 月 5 日</h2><ul>
 <li>改进：从安装包磁盘镜像（DMG）、下载文件夹、桌面或 macOS 隔离路径直接打开盘屿时，现在会在启动时立即提示并支持一键移至“应用程序”文件夹后自动重新打开，避免在首次设置第 2 步（启用文件系统扩展）处卡住。</li>
 <li>改进：如果“应用程序”文件夹里已经装有盘屿，引导窗口会自动区分同版本、不同版本或正在运行的情况，支持直接切换、打开或安全替换；遇到无写权限时也会一键打开访达方便手动拖入。</li>

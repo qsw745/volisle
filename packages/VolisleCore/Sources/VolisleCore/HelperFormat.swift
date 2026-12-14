@@ -220,6 +220,9 @@ enum HelperPartitionFormatter {
 public struct CheckMarkerRefusal: Error, Equatable, LocalizedError {
     public let failure: HelperDiskFailure
     public let detail: String
+    public var unreadableRecord: Bool {
+        failure == .checkFoundProblems && detail.wholeMatch(of: /inconsistent record [0-9]+: record unreadable(; folder [0-9]+, entry seq [0-9]+(, record seq [0-9]+)?)?/) != nil
+    }
     /// The check found folder entries naming records by an older sequence
     /// number: "Repair on This Mac" may remove them.
     public var isStaleEntry: Bool { failure == .checkFoundProblems && detail.contains(": stale entry, record ") }
@@ -230,7 +233,11 @@ public struct CheckMarkerRefusal: Error, Equatable, LocalizedError {
         self.failure = failure; self.detail = detail
     }
     public var errorDescription: String? {
-        (failure.errorDescription ?? "") + "\n" + String(localized: "技术信息：\(detail)")
+        let message = unreadableRecord ? Self.unreadableMessage : (failure.errorDescription ?? "")
+        return message + "\n" + String(localized: "技术信息：\(detail)")
+    }
+    public static var unreadableMessage: String {
+        String(localized: "上次检查时有 NTFS 文件记录无法读取。请先将能读取的重要文件备份到其他磁盘，再用 Windows 检查此分区。")
     }
 }
 

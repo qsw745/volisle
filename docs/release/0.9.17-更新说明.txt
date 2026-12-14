@@ -1,0 +1,8 @@
+盘屿 0.9.17 · Volisle 0.9.17
+
+· macOS 未能加载或调用盘屿 NTFS 扩展时，显示对应提示并提供系统设置入口。
+· 普通 NTFS 读写挂载超时后，盘屿会更早结束等待并核验磁盘状态。
+· 如果在 Mac 上检查时发现无法读取的 NTFS 文件记录，分区页面会保留备份提示，方便与后续挂载错误区分。
+· If macOS cannot load or contact Volisle NTFS, you can now go straight to extension settings.
+· Volisle now detects stalled NTFS write mounts sooner and verifies the drive state afterward.
+· When a Mac check finds an unreadable NTFS file record, a backup reminder stays visible on that partition even after a later mount error.

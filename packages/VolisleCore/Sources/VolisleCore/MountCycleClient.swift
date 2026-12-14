@@ -366,7 +366,8 @@ public extension MountCycleClientBackend {
     }
     private func follow(_ initial: HelperMountOperation) async throws {
         var record = initial
-        for attempt in 0...60 {
+        let limit = initial.isWrite ? 90 : 60
+        for attempt in 0...limit {
             guard let intent, intent.id == record.id, intent.disk == record.disk else { throw HelperServiceError.invalidReply }
             try record.validate()
             // A write intent cannot be satisfied by a read-only operation.
@@ -415,7 +416,7 @@ public extension MountCycleClientBackend {
                 return
             default: break
             }
-            guard attempt < 60 else { throw HelperServiceError.timedOut }
+            guard attempt < limit else { throw HelperServiceError.timedOut }
             try await backend.waitForUpdate()
             guard let next = try await backend.send(.init(action: .status, id: record.id)) else { throw HelperServiceError.invalidReply }
             record = next

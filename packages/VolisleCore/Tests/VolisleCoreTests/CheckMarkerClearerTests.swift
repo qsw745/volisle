@@ -69,3 +69,13 @@ func checkMarkerScope() async throws {
     _ = try await clearer.run(partition: "disk8s1")
     #expect(runner.calls == [["mount", "disk8s1"]])
 }
+
+@MainActor @Test func unreadableRecordRestoresMountWithoutOfferingStaleEntryRepair() async throws {
+    let runner = Runner()
+    let refusal = try #require(CheckMarkerRefusal(.checkFoundProblems, detail: "inconsistent record 71811: record unreadable; folder 71793, entry seq 1"))
+    let clearer = CheckMarkerClearer(runner: runner, isMounted: { _ in true }, clear: { _ in throw refusal })
+    await #expect(throws: CheckMarkerError.unreadableRecord(refusal.localizedDescription)) {
+        try await clearer.run(partition: "disk8s1")
+    }
+    #expect(runner.calls == [["unmount", "disk8s1"], ["mount", "disk8s1"]])
+}

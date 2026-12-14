@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.14</title><pubDate>Sat, 05 Dec 2026 06:16:26 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.14
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.16</title><pubDate>Mon, 14 Dec 2026 05:30:17 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.16
 
-· 改进：从安装包磁盘镜像（DMG）、下载文件夹、桌面或 macOS 隔离路径直接打开盘屿时，现在会在启动时立即提示并支持一键移至“应用程序”文件夹后自动重新打开，避免在首次设置第 2 步（启用文件系统扩展）处卡住。
-· 改进：如果“应用程序”文件夹里已经装有盘屿，引导窗口会自动区分同版本、不同版本或正在运行的情况，支持直接切换、打开或安全替换；遇到无写权限时也会一键打开访达方便手动拖入。
+· 盘屿会单独识别每个 BitLocker 分区。对于可验证且仅有明文保护器的分区，可以手动选择只读打开。仅支持恢复密钥的分区会提示使用恢复密钥。
+· 如果 Windows 尚未完成加密或解密，盘屿会提示先在 Windows 确认状态，避免反复尝试解锁或写入。
+· 改进挂载失败时的提示和诊断记录，帮助区分只读检查和挂载阶段的错误。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.14-96-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.14
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.16-100-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.16
 
-· Improved: Launching Volisle directly from the installer disk image (DMG), Downloads, Desktop, or macOS App Translocation now prompts right at launch with a one-click option to move Volisle into Applications and reopen automatically, preventing setup from stalling at step 2 (enabling the file system extension).
-· Improved: When Volisle is already present in Applications, the launch prompt detects whether it is the same version, a different version, or already running—offering to open, safely replace, or switch to it—and falls back to revealing Applications in Finder if write permission is unavailable.
+· Volisle checks each BitLocker partition separately. Eligible volumes with a verified clear protector alone can be opened read-only on request. Recovery-only volumes prompt for a recovery key.
+· If encryption or decryption is incomplete, Volisle asks you to check the volume in Windows before proceeding.
+· Improved error messages and diagnostics distinguish preflight failures from mount failures.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.14-96-source.tar.gz</description><sparkle:version>96</sparkle:version><sparkle:shortVersionString>0.9.14</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.14-96-universal.zip" length="11590030" type="application/octet-stream" sparkle:edSignature="sIMey3dcjYIDVqriIM2IPr7oe9Uc0CGY2mZIkD95dX+acaif27eabST+AEFbWeBLwQlNUK6hs2j0ecbpTe53CQ==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: B5XD7b/pwFzmfA3sN5F6toKi2BopyBHrUhV0vnuQDZQ9z7gqIn20YH3n3qbYTPgDqgApnVf3PdknIAMSowHeDQ==
-length: 2510
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.16-100-source.tar.gz</description><sparkle:version>100</sparkle:version><sparkle:shortVersionString>0.9.16</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.16-100-universal.zip" length="11641502" type="application/octet-stream" sparkle:edSignature="tIx1nhZWx5vxHr+Zs6l+rW+u0A9t3mUdz9Bvk3w/5zD8jz314XyKYsmhU6czVm6v0YGztAX6FPXM9TZ5vO43DQ==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: mPE2AUgigLw6ibtqohs29hcyXA3WafF4BtCv4FTFthBIf4XmNtpINYFHrTQSOe668U6ysc+lxCb3Bb7j49xcCQ==
+length: 2174
 -->

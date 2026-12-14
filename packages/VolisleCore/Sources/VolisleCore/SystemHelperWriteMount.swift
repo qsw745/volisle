@@ -509,6 +509,6 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
         }
     }
     private func run(_ arguments: [String], environment: [String: String]) async throws {
-        try await HelperLaunchctl.run(arguments, environment: environment)
+        try await HelperLaunchctl.run(arguments, environment: environment, deadline: HelperLaunchctl.writeTimeout)
     }
 }

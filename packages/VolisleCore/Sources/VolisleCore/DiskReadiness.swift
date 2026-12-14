@@ -101,6 +101,10 @@ public enum DiskReadiness {
 
     private static func fileSystemExtension(_ inputs: Inputs) -> Item {
         let title = String(localized: "文件系统扩展“盘屿 NTFS”")
+        if inputs.extensionAvailable && inputs.lastFailure == .extensionUnavailable && !inputs.writable {
+            return .init(id: "extension", title: title, status: .note,
+                         detail: String(localized: "扩展已启用，但上次挂载时系统未能调用它。"), action: nil)
+        }
         guard !inputs.extensionAvailable else {
             return .init(id: "extension", title: title, status: .ok, detail: String(localized: "已开启。"), action: nil)
         }
@@ -173,6 +177,8 @@ public enum DiskReadiness {
         case .windowsLogUnclean: return .recoverOnMac
         case .interruptedWriteUnverified, .interruptedWriteUnsupportedFormat, .checkFoundProblems: return .exportDiagnostics
         case .interruptedWriteRetry, .mountFailed, .writeNotEnabled, .busy, .unavailable, .changedMedia: return .retry
+        case .extensionUnavailable: return .fileSystemExtensions
+        case .mountTimedOut: return .exportDiagnostics
         case .permissionDenied: return .fullDiskAccess
         case .windowsHibernated, .windowsMaintenancePending, .windowsLogUnreadable, .windowsLogReplayRestored,
              .windowsLogRestoreFailed, .checkReadFailed, .writeProtected, .protectedMedia,

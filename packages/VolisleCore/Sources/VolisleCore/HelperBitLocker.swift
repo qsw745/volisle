@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import OSLog
+import os
 
 /// Per-partition hint, never an authorization to mount. The engine checks again.
 public enum BitLockerAccess: String, Codable, Sendable {
@@ -372,23 +373,35 @@ enum HelperLaunchctl {
     /// system module) must not hold the helper's only operation slot for ever:
     /// it is stopped and the operation restores as after any failed mount.
     static let timeout: TimeInterval = 300
+    // Plain NTFS only. Leave time for termination and restoration before the
+    // client stops following the operation. Encrypted mounts keep their budget.
+    static let writeTimeout: TimeInterval = 45
 
     /// mount's own words without the BitLocker volume key it was given.
     static func redacted(_ text: String) -> String {
         text.replacingOccurrences(of: "volisle-bde=[0-9A-Fa-f]+", with: "volisle-bde=…", options: .regularExpression)
     }
 
-    static func run(_ arguments: [String], environment: [String: String], bitLockerWrite: Bool = false) async throws {
+    static func run(_ arguments: [String], environment: [String: String], bitLockerWrite: Bool = false,
+                    deadline: TimeInterval = timeout) async throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/launchctl"); process.arguments = arguments
+        process.currentDirectoryURL = URL(filePath: "/")
+        process.environment = environment
+        try await waitForMount(process, deadline: deadline, bitLockerWrite: bitLockerWrite)
+    }
+
+    static func waitForMount(_ process: Process, deadline: TimeInterval, bitLockerWrite: Bool) async throws {
+        let expired = OSAllocatedUnfairLock(initialState: false)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            let process = Process()
-            process.executableURL = URL(filePath: "/bin/launchctl"); process.arguments = arguments
-            process.currentDirectoryURL = URL(filePath: "/")
-            process.environment = environment
             process.standardInput = FileHandle.nullDevice; process.standardOutput = FileHandle.nullDevice
             let errors = Pipe()
             process.standardError = errors
             process.terminationHandler = { p in
-                // Bounded: mount's diagnostics are a few lines.
+                // A surviving child can still have stderr open. Never wait for
+                // more bytes after the supervised process has already exited.
+                let fd = errors.fileHandleForReading.fileDescriptor
+                _ = fcntl(fd, F_SETFL, O_NONBLOCK)
                 let text = redacted(String(decoding: (try? errors.fileHandleForReading.read(upToCount: 16384)) ?? Data(), as: UTF8.self))
                 FileHandle.standardError.write(Data(text.utf8))
                 if p.terminationStatus != 0 || p.terminationReason != .exit {
@@ -397,16 +410,22 @@ enum HelperLaunchctl {
                     Logger(subsystem: "top.qisw.volisle.helper", category: "mount")
                         .error("mount 失败：状态=\(p.terminationStatus, privacy: .public) 输出=\(lines, privacy: .public)")
                 }
-                if p.terminationReason != .exit { continuation.resume(throwing: SystemMountError.commandInterrupted) }
+                if expired.withLock({ $0 }) {
+                    continuation.resume(throwing: HelperDiskFailure.mountTimedOut)
+                } else if p.terminationReason != .exit { continuation.resume(throwing: SystemMountError.commandInterrupted) }
                 else if p.terminationStatus != 0 {
                     continuation.resume(throwing: HelperDiskFailure.mountRefusal(text, bitLockerWrite: bitLockerWrite) ?? SystemMountError.commandFailed(p.terminationStatus))
                 }
                 else { continuation.resume() }
             }
             do { try process.run() } catch { continuation.resume(throwing: error); return }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
-                guard process.isRunning else { return }
-                Logger(subsystem: "top.qisw.volisle.helper", category: "mount").error("mount 超过 \(Int(timeout), privacy: .public) 秒未返回，已终止")
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + deadline) { [weak process] in
+                guard let process, expired.withLock({ flag in
+                    guard process.isRunning else { return false }
+                    flag = true
+                    return true
+                }) else { return }
+                Logger(subsystem: "top.qisw.volisle.helper", category: "mount").error("mount 超过 \(Int(deadline), privacy: .public) 秒未返回，正在终止")
                 process.terminate()
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
                     if process.isRunning { kill(process.processIdentifier, SIGKILL) }

@@ -3,6 +3,11 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.16 · December 14, 2026</h2><ul>
+<li>Volisle checks each BitLocker partition separately. Eligible volumes with a verified clear protector alone can be opened read-only on request. Recovery-only volumes prompt for a recovery key.</li>
+<li>If encryption or decryption is incomplete, Volisle asks you to check the volume in Windows before proceeding.</li>
+<li>Improved error messages and diagnostics distinguish preflight failures from mount failures.</li>
+</ul>
 <h2>0.9.14 · December 5, 2026</h2><ul>
 <li>Improved: Launching Volisle directly from the installer disk image (DMG), Downloads, Desktop, or macOS App Translocation now prompts right at launch with a one-click option to move Volisle into Applications and reopen automatically, preventing setup from stalling at step 2 (enabling the file system extension).</li>
 <li>Improved: When Volisle is already present in Applications, the launch prompt detects whether it is the same version, a different version, or already running—offering to open, safely replace, or switch to it—and falls back to revealing Applications in Finder if write permission is unavailable.</li>
