@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.13</title><pubDate>Mon, 30 Nov 2026 03:58:43 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.13
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.14</title><pubDate>Sat, 05 Dec 2026 06:16:26 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.14
 
-· 改进：更准确地识别常见第三方 NTFS 工具（如 iBoysoft / 赤友 NTFS 助手、Tuxera、Paragon、macFUSE、TT NTFS、xNTFS 等），并区分磁盘“已挂载”与“尚未挂载”的状态。
-· 修复：部分第三方驱动（如传统内核驱动、/Library/Filesystems/ 下的文件系统插件、Tuxera、macFUSE）并不会出现在 macOS 的“文件系统扩展”列表里。盘屿现在会按对应软件的实际方式给出停用或清理指引，不再一律提示去“文件系统扩展”里关闭。
+· 改进：从安装包磁盘镜像（DMG）、下载文件夹、桌面或 macOS 隔离路径直接打开盘屿时，现在会在启动时立即提示并支持一键移至“应用程序”文件夹后自动重新打开，避免在首次设置第 2 步（启用文件系统扩展）处卡住。
+· 改进：如果“应用程序”文件夹里已经装有盘屿，引导窗口会自动区分同版本、不同版本或正在运行的情况，支持直接切换、打开或安全替换；遇到无写权限时也会一键打开访达方便手动拖入。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.13-95-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.13
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.14-96-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.14
 
-· Improved: Better identification of third-party NTFS tools (including iBoysoft NTFS, Tuxera NTFS, Paragon NTFS, macFUSE, TT NTFS, and xNTFS), distinguishing whether a detected volume is mounted or unmounted.
-· Fixed: Legacy third-party drivers (such as /Library/Filesystems/ bundles, Tuxera, and macFUSE) do not appear in macOS File System Extensions. Volisle now gives driver-specific disable or cleanup steps instead of always sending you to File System Extensions Settings.
+· Improved: Launching Volisle directly from the installer disk image (DMG), Downloads, Desktop, or macOS App Translocation now prompts right at launch with a one-click option to move Volisle into Applications and reopen automatically, preventing setup from stalling at step 2 (enabling the file system extension).
+· Improved: When Volisle is already present in Applications, the launch prompt detects whether it is the same version, a different version, or already running—offering to open, safely replace, or switch to it—and falls back to revealing Applications in Finder if write permission is unavailable.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.13-95-source.tar.gz</description><sparkle:version>95</sparkle:version><sparkle:shortVersionString>0.9.13</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.13-95-universal.zip" length="11486186" type="application/octet-stream" sparkle:edSignature="UucM0wR4aJinkk6NdLvZgjMxmKgmGmnR4fdgwSQ2e1nRYPHkD7yToz2+28T6hVi005hbXETXD5tsT8XgdGBgDg==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: rfrLb5aLAITWWNfeLGLKrCj+geonBzvC5elDD4HmXxfkRZW+BHQ/Iz512b2MK+R6btSvO8z5+zb6E2f6XoPmBw==
-length: 2358
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.14-96-source.tar.gz</description><sparkle:version>96</sparkle:version><sparkle:shortVersionString>0.9.14</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.14-96-universal.zip" length="11590030" type="application/octet-stream" sparkle:edSignature="sIMey3dcjYIDVqriIM2IPr7oe9Uc0CGY2mZIkD95dX+acaif27eabST+AEFbWeBLwQlNUK6hs2j0ecbpTe53CQ==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: B5XD7b/pwFzmfA3sN5F6toKi2BopyBHrUhV0vnuQDZQ9z7gqIn20YH3n3qbYTPgDqgApnVf3PdknIAMSowHeDQ==
+length: 2510
 -->

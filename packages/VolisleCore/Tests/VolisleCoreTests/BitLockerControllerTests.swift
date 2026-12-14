@@ -11,7 +11,7 @@ private func candidate(_ bsd: String = "disk8s1", connection: UUID = UUID(), kin
 
 private final class Fake: @unchecked Sendable {
     var probes: [String] = []
-    var probeAnswer: Result<Bool, HelperDiskFailure> = .success(true)
+    var probeAnswer: Result<BitLockerAccess, HelperDiskFailure> = .success(.credentials)
     var unlocks: [(String, BitLockerSecretKind, String)] = []
     var unlockResult: Result<URL, HelperDiskFailure> = .success(URL(filePath: BitLockerMountPoint.root + "/" + UUID().uuidString.lowercased()))
     var unlockWritable = true
@@ -56,7 +56,7 @@ func probesOncePerConnection() async {
     await bitLocker.check([volume])
     #expect(fake.probes == ["disk8s1"])
     #expect(bitLocker.isBitLocker(volume))
-    fake.probeAnswer = .success(false)
+    fake.probeAnswer = .success(.notBitLocker)
     let other = candidate("disk11s1")
     await bitLocker.check([other])
     #expect(!bitLocker.isBitLocker(other))
@@ -69,7 +69,7 @@ func probeFailureRetries() async {
     let volume = candidate()
     await bitLocker.check([volume])
     #expect(!bitLocker.isBitLocker(volume))
-    fake.probeAnswer = .success(true)
+    fake.probeAnswer = .success(.credentials)
     await bitLocker.check([volume])
     #expect(bitLocker.isBitLocker(volume))
     #expect(fake.probes.count == 2)
@@ -200,4 +200,28 @@ func removesDisconnectedMounts() async throws {
     await bitLocker.removeDisconnected()
     #expect(fake.unmounts == [["-f", urlA.path]])
     #expect(bitLocker.mountURL(for: a) == nil && bitLocker.mountURL(for: b) != nil)
+}
+
+@MainActor @Test("不同分区独立判断，转换未完成时不挂载，免密路径只允许只读")
+func bitLockerAccessPerPartition() async throws {
+    let fake = Fake(), model = controller(fake)
+    let paused = candidate(), clear = candidate("disk8s2"), recovery = candidate("disk8s3")
+    fake.probeAnswer = .success(.conversionIncomplete)
+    await model.check([paused])
+    fake.probeAnswer = .success(.clearReadOnly)
+    await model.check([clear])
+    fake.probeAnswer = .success(.recoveryOnly)
+    await model.check([recovery])
+    #expect(model.access(for: paused) == .conversionIncomplete)
+    #expect(model.access(for: clear) == .clearReadOnly)
+    #expect(model.access(for: recovery) == .recoveryOnly)
+    await #expect(throws: BitLockerError.self) { try await model.unlock(paused, recoveryKey: false, secret: "test") }
+    await #expect(throws: BitLockerError.self) { try await model.unlock(clear, recoveryKey: false, secret: "test") }
+    await #expect(throws: BitLockerError.self) { try await model.unlock(recovery, recoveryKey: false, secret: "test") }
+    #expect(fake.unlocks.isEmpty)
+    let opened = try await model.unlock(clear, recoveryKey: false, secret: "")
+    #expect(!opened.writable)
+    #expect(fake.writableRequests == [false])
+    #expect(fake.unlocks.first?.1 == .clearReadOnly)
+    #expect(fake.unlocks.first?.2 == "")
 }

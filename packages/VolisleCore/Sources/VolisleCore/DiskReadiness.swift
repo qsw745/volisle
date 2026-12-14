@@ -177,7 +177,7 @@ public enum DiskReadiness {
         case .windowsHibernated, .windowsMaintenancePending, .windowsLogUnreadable, .windowsLogReplayRestored,
              .windowsLogRestoreFailed, .checkReadFailed, .writeProtected, .protectedMedia,
              .unsupportedFileSystem, .unsupportedPartition, .invalidRequest, .notBitLocker, .bitLockerWrongSecret,
-             .bitLockerUnsupported, .sameVolumeWriting, .staleEntriesNotRepairable, .staleEntriesRepairRestored,
+             .bitLockerUnsupported, .bitLockerInspectionFailed, .sameVolumeWriting, .staleEntriesNotRepairable, .staleEntriesRepairRestored,
              .staleEntriesRestoreFailed:
             return nil
         }

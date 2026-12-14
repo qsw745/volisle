@@ -14,6 +14,12 @@ import Foundation
         precondition(BitLockerMount.key(in: ["volisle-bde=" + String(repeating: "g", count: 64)]) == nil)
         precondition(BitLockerMount.key(in: ["volisle-bde=" + String(repeating: "٣", count: 64)]) == nil, "非 ASCII 数字")
 
+        let clear = "volisle-bde=clear-ro"
+        precondition(BitLockerMount.clearReadOnly(in: ["rdonly,nosuid,nodev," + clear]))
+        precondition(BitLockerMount.key(in: [clear]) == nil)
+        for extra in ["rw", "volisle-rw", clear, "volisle-bde=" + key] {
+            precondition(!BitLockerMount.clearReadOnly(in: [clear, extra]))
+        }
         var boot = [UInt8](repeating: 0, count: 512)
         precondition(!BitLockerMount.isBitLocker(boot))
         boot.replaceSubrange(3..<11, with: Array("-FVE-FS-".utf8))

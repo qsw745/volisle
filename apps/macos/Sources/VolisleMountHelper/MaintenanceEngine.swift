@@ -386,12 +386,23 @@ struct NTFSMaintenanceEngine: PartitionMaintenanceEngine {
                                      detail: CheckMarkerRefusal(.staleEntriesNotRepairable, detail: reason)?.detail)
     }
 
-    func isBitLocker(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> Bool {
+    func bitLockerAccess(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> BitLockerAccess {
         let io = try Self.io(descriptor: descriptor, blockSize: blockSize, byteCount: byteCount)
         var device = io.makeIO(readOnly: true)
-        let rc = withExtendedLifetime(io) { nk_bde_probe(&device) }
-        guard rc >= 0 else { throw HelperDiskFailure.unavailable }
-        return rc == 1
+        let rc = withExtendedLifetime(io) { nk_bde_access(&device) }
+        let access: BitLockerAccess
+        switch Int(rc) {
+        case NK_ACCESS_NONE: return .notBitLocker
+        case NK_ACCESS_CREDENTIAL: access = .credentials
+        case NK_ACCESS_CLEAR_RO: access = .clearReadOnly
+        case NK_ACCESS_CONVERTING: access = .conversionIncomplete
+        case NK_ACCESS_UNSUPPORTED: access = .unsupported
+        case NK_ACCESS_RECOVERY: access = .recoveryOnly
+        default: throw HelperDiskFailure.unavailable
+        }
+        Logger(subsystem: "top.qisw.volisle.helper", category: "bitlocker")
+            .notice("BitLocker 分区状态=\(access.rawValue, privacy: .public)")
+        return access
     }
 
     func bitLockerKey(descriptor: Int32, blockSize: Int, byteCount: UInt64, kind: BitLockerSecretKind, secret: String) throws -> String {
@@ -400,6 +411,7 @@ struct NTFSMaintenanceEngine: PartitionMaintenanceEngine {
         var errbuf = [CChar](repeating: 0, count: 256)
         var key = [CChar](repeating: 0, count: 65)
         defer { key.withUnsafeMutableBytes { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) } }
+        guard kind != .clearReadOnly else { throw HelperDiskFailure.invalidRequest }
         let method = Int32(kind == .password ? NK_BDE_PASSWORD : NK_BDE_RECOVERY)
         let rc = withExtendedLifetime(io) {
             secret.withCString { nk_bde_derive_key(&device, method, $0, &key, &errbuf, errbuf.count) }

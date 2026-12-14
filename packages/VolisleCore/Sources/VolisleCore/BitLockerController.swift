@@ -21,7 +21,7 @@ public enum BitLockerError: Error, Equatable, LocalizedError {
 /// mount, so unlocked state comes from the live mount table.
 @MainActor @Observable public final class BitLockerController {
     /// Candidate connection → whether the helper confirmed BitLocker.
-    public private(set) var confirmed: [UUID: Bool] = [:]
+    private var confirmed: [UUID: BitLockerAccess] = [:]
     /// Partition → where it is mounted.
     public private(set) var unlocked: [String: URL] = [:]
     /// Unlocked partitions confirmed read-only by the kernel or the extension.
@@ -32,7 +32,7 @@ public enum BitLockerError: Error, Equatable, LocalizedError {
     public private(set) var readOnlyReasons: [String: HelperDiskFailure] = [:]
     public private(set) var working: Set<String> = []
     private var probing: Set<UUID> = []
-    private let probe: @Sendable (String) async throws -> Bool
+    private let probe: @Sendable (String) async throws -> BitLockerAccess
     private let unlockPartition: @Sendable (String, BitLockerSecretKind, String, Bool) async throws -> BitLockerUnlock
     private let runner: any EraseCommandRunner
     private let mounts: @Sendable () -> [(source: String, path: String, readOnly: Bool)]
@@ -45,7 +45,7 @@ public enum BitLockerError: Error, Equatable, LocalizedError {
     private var mountRefreshID: UInt64 = 0
     private var pendingModes: [(source: String, path: String, readOnly: Bool)] = []
 
-    public init(probe: @escaping @Sendable (String) async throws -> Bool = { try await HelperBitLockerClient.isBitLocker(partition: $0) },
+    public init(probe: @escaping @Sendable (String) async throws -> BitLockerAccess = { try await HelperBitLockerClient.access(partition: $0) },
                 unlock: @escaping @Sendable (String, BitLockerSecretKind, String, Bool) async throws -> BitLockerUnlock = {
                     try await HelperBitLockerClient.unlock(partition: $0, kind: $1, secret: $2, writable: $3) },
                 runner: any EraseCommandRunner = ProcessEraseRunner(),
@@ -71,8 +71,11 @@ public enum BitLockerError: Error, Equatable, LocalizedError {
         catch { return true }
     }
 
+    public func access(for volume: VolumeSnapshot) -> BitLockerAccess {
+        confirmed[volume.identity.connection] ?? .notBitLocker
+    }
     public func isBitLocker(_ volume: VolumeSnapshot) -> Bool {
-        volume.isUnrecognizedWindows && (confirmed[volume.identity.connection] == true || unlocked[volume.bsdName] != nil)
+        volume.isUnrecognizedWindows && (access(for: volume) != .notBitLocker || unlocked[volume.bsdName] != nil)
     }
     public func mountURL(for volume: VolumeSnapshot) -> URL? { isBitLocker(volume) ? unlocked[volume.bsdName] : nil }
     public func isWritable(_ volume: VolumeSnapshot) -> Bool {
@@ -103,20 +106,30 @@ public enum BitLockerError: Error, Equatable, LocalizedError {
     public func unlock(_ volume: VolumeSnapshot, recoveryKey: Bool, secret: String,
                        writable: Bool = true) async throws(BitLockerError) -> BitLockerUnlock {
         guard isBitLocker(volume), !working.contains(volume.bsdName) else { throw .busy }
-        let kind: BitLockerSecretKind = recoveryKey ? .recoveryKey : .password
+        let kind: BitLockerSecretKind
         let value: String
-        if recoveryKey {
-            guard let key = BitLockerSecretKind.normalizedRecoveryKey(secret) else { throw .invalidRecoveryKey }
-            value = key
-        } else {
+        let access = access(for: volume)
+        switch access {
+        case .conversionIncomplete, .unsupported, .notBitLocker:
+            throw .failed(HelperDiskFailure.bitLockerUnsupported.localizedDescription)
+        case .clearReadOnly:
+            guard secret.isEmpty, !recoveryKey else { throw .failed(HelperDiskFailure.invalidRequest.localizedDescription) }
+            kind = .clearReadOnly
+            value = ""
+        case .credentials where !recoveryKey:
+            kind = .password
             guard !secret.isEmpty else { throw .emptyPassword }
             value = secret
+        case .recoveryOnly, .credentials:
+            kind = .recoveryKey
+            guard let key = BitLockerSecretKind.normalizedRecoveryKey(secret) else { throw .invalidRecoveryKey }
+            value = key
         }
         working.insert(volume.bsdName)
         defer { working.remove(volume.bsdName) }
         let previousMount = unlocked[volume.bsdName]?.path
         do {
-            let result = try await unlockPartition(volume.bsdName, kind, value, writable)
+            let result = try await unlockPartition(volume.bsdName, kind, value, writable && kind != .clearReadOnly)
             readOnlyReasons[volume.bsdName] = result.readOnlyReason
             refreshMounts()
             unlocked[volume.bsdName] = result.url

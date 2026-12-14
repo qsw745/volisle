@@ -88,6 +88,9 @@ public enum DiagnosticEvents {
     /// (offsets, counts, error codes) stay.
     public static func sanitize(_ message: String) -> String {
         let rules: [(String, String)] = [
+            (#"(?i)volisle-bde=[^,\s]+"#, "volisle-bde=…"),
+            (#"(?<![0-9])(?:[0-9]{6}[ \t-]*){7}[0-9]{6}(?![0-9])"#, "<key>"),
+            (#"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])"#, "<id>"),
             (#"/(?:Users|Volumes|private|var|tmp|dev|Library|System|Applications|opt|usr|etc|cores)(?:/[^\s，。；：“”"'()（）\[\]]*)*"#, "<路径>"),
             (#"“[^”]*”"#, "“<名称>”"),
             (#"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"#, "<id>"),

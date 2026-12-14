@@ -16,7 +16,7 @@ import Foundation
         struct Engine: PartitionMaintenanceEngine {
             func format(descriptor: Int32, blockSize: Int, byteCount: UInt64, label: String) throws {}
             func clearCheckMarker(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> Int64 { 0 }
-            func isBitLocker(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> Bool { false }
+            func bitLockerAccess(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> BitLockerAccess { .notBitLocker }
             func bitLockerKey(descriptor: Int32, blockSize: Int, byteCount: UInt64, kind: BitLockerSecretKind, secret: String) throws -> String { "" }
             func examineWindowsLog(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> WindowsLogExamination {
                 .init(markedForCheck: false, maintenancePending: false, hibernated: false, logReadable: true, logClean: false,

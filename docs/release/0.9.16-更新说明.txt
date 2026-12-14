@@ -1,0 +1,8 @@
+盘屿 0.9.16 · Volisle 0.9.16
+
+· 盘屿会单独识别每个 BitLocker 分区。对于可验证且仅有明文保护器的分区，可以手动选择只读打开。仅支持恢复密钥的分区会提示使用恢复密钥。
+· 如果 Windows 尚未完成加密或解密，盘屿会提示先在 Windows 确认状态，避免反复尝试解锁或写入。
+· 改进挂载失败时的提示和诊断记录，帮助区分只读检查和挂载阶段的错误。
+· Volisle checks each BitLocker partition separately. Eligible volumes with a verified clear protector alone can be opened read-only on request. Recovery-only volumes prompt for a recovery key.
+· If encryption or decryption is incomplete, Volisle asks you to check the volume in Windows before proceeding.
+· Improved error messages and diagnostics distinguish preflight failures from mount failures.

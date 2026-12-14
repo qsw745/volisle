@@ -200,7 +200,7 @@ private final class FailedUnlockMount: @unchecked Sendable {
 @MainActor @Test("解锁失败产生的残留挂载不因刷新变为可写，真正卸载后解除隔离")
 func failedBitLockerUnlockDoesNotPublishResidualMount() async throws {
     let table = FailedUnlockMount()
-    let controller = BitLockerController(probe: { _ in true }, unlock: { _, _, _, _ in
+    let controller = BitLockerController(probe: { _ in .credentials }, unlock: { _, _, _, _ in
         table.rows = [(legacyDevice, legacyPoint, false)]
         throw HelperDiskFailure.unavailable
     }, mounts: { table.rows }, present: { _ in true }, mode: { _ in .readWrite }, ready: { _ in true }, kernelReportsReadOnly: false)

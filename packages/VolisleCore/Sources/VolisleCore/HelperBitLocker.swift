@@ -2,13 +2,18 @@ import Foundation
 import Darwin
 import OSLog
 
+/// Per-partition hint, never an authorization to mount. The engine checks again.
+public enum BitLockerAccess: String, Codable, Sendable {
+    case notBitLocker, credentials, clearReadOnly, conversionIncomplete, unsupported, recoveryOnly
+}
+
 /// BitLocker. The root helper reads the encrypted partition, turns the user's
 /// password or recovery key into the volume master key, and mounts the
 /// partition through the FSKit module with that key: writable when asked and
 /// the module's own checks pass, read-only otherwise. The FSKit module never
 /// sees the user's secret; the helper itself never writes to the partition.
 public enum BitLockerSecretKind: String, Codable, Sendable {
-    case password, recoveryKey
+    case password, recoveryKey, clearReadOnly
 
     /// Windows shows recovery keys as eight groups of six digits; accept them
     /// typed with spaces, dashes or nothing in between, in full-width digits (a
@@ -52,6 +57,8 @@ public struct HelperBitLockerRequest: Codable, Equatable, Sendable {
               (kind == nil) == (secret == nil), writable != false, writable == nil || kind != nil else { throw HelperServiceError.invalidRequest }
         guard let kind, let secret else { return }
         switch kind {
+        case .clearReadOnly:
+            guard secret.isEmpty, writable == nil else { throw HelperServiceError.invalidRequest }
         case .password:
             // Windows allows up to 256 characters; 1024 UTF-8 bytes covers any of them.
             guard !secret.isEmpty, secret.utf8.count <= 1024, !secret.utf8.contains(0) else { throw HelperServiceError.invalidRequest }
@@ -83,12 +90,16 @@ struct HelperBitLockerReply: Codable, Sendable {
     let failure: HelperDiskFailure?
     var writable: Bool? = nil
     var readOnlyReason: HelperDiskFailure? = nil
+    var access: BitLockerAccess? = nil
     static func decode(_ data: Data) throws -> Self {
         guard !data.isEmpty, data.count <= 4096 else { throw HelperServiceError.invalidReply }
         let value = try JSONDecoder().decode(Self.self, from: data)
         let answers = [value.isBitLocker != nil, value.mountPath != nil, value.failure != nil].filter { $0 }.count
         guard answers == 1, value.mountPath != nil || (value.writable == nil && value.readOnlyReason == nil),
               value.writable != true || value.readOnlyReason == nil else { throw HelperServiceError.invalidReply }
+        if let access = value.access, value.isBitLocker != (access != .notBitLocker) {
+            throw HelperServiceError.invalidReply
+        }
         if let failure = value.failure { throw failure }
         if let path = value.mountPath, !BitLockerMountPoint.owns(path) { throw HelperServiceError.invalidReply }
         return value
@@ -174,12 +185,12 @@ public enum FSKitMountMode: String, Sendable {
 enum HelperBitLockerService {
     private static let logger = Logger(subsystem: "top.qisw.volisle", category: "bitlocker")
 
-    static func probe(_ request: HelperBitLockerRequest) async throws -> Bool {
+    static func probe(_ request: HelperBitLockerRequest) async throws -> BitLockerAccess {
         let request = try HelperBitLockerRequest.decode(JSONEncoder().encode(request))
         guard request.kind == nil else { throw HelperServiceError.invalidRequest }
         return try await HelperPartitionFormatter.withVerifiedPartition(request.bsdName, registryID: request.registryID,
             byteCount: request.byteCount, writable: false) { engine, descriptor, blockSize in
-            try engine.isBitLocker(descriptor: descriptor, blockSize: blockSize, byteCount: request.byteCount)
+            try engine.bitLockerAccess(descriptor: descriptor, blockSize: blockSize, byteCount: request.byteCount)
         }
     }
 
@@ -192,29 +203,51 @@ enum HelperBitLockerService {
         guard let kind = request.kind, let secret = request.secret, uid != 0, uid != .max else { throw HelperServiceError.invalidRequest }
         let lease = try DeviceOperationGate.shared.acquire(request.bsdName)
         defer { DeviceOperationGate.shared.release(lease) }
-        let key = try await HelperPartitionFormatter.openVerifiedPartition(request.bsdName, registryID: request.registryID,
+        let key: String = try await HelperPartitionFormatter.openVerifiedPartition(request.bsdName, registryID: request.registryID,
             byteCount: request.byteCount, writable: false) { engine, descriptor, blockSize in
-            try engine.bitLockerKey(descriptor: descriptor, blockSize: blockSize, byteCount: request.byteCount, kind: kind, secret: secret)
+            if kind == .clearReadOnly {
+                guard try engine.bitLockerAccess(descriptor: descriptor, blockSize: blockSize, byteCount: request.byteCount) == .clearReadOnly
+                else { throw HelperDiskFailure.bitLockerUnsupported }
+                return "clear-ro"
+            }
+            return try engine.bitLockerKey(descriptor: descriptor, blockSize: blockSize, byteCount: request.byteCount, kind: kind, secret: secret)
         }
         guard request.writable == true else {
             let path = try await mount(request, key: key, uid: uid, writable: false).path
             logger.notice("BitLocker 卷已只读挂载：设备=\(request.bsdName, privacy: .public)")
             return (path, false, nil)
         }
+        return try await mountWithFallback(bsdName: request.bsdName) { writable in
+            try await mount(request, key: key, uid: uid, writable: writable)
+        }
+    }
+
+    static func mountWithFallback(bsdName: String, retryDelay: Duration = .seconds(2),
+                                  attemptMount: (Bool) async throws -> (path: String, writable: Bool))
+        async throws -> (path: String, writable: Bool, reason: HelperDiskFailure?) {
         do {
-            let mounted = try await mount(request, key: key, uid: uid, writable: true)
-            logger.notice("BitLocker 卷已挂载：设备=\(request.bsdName, privacy: .public) 可写=\(mounted.writable, privacy: .public)")
+            let mounted = try await attemptMount(true)
+            logger.notice("BitLocker 卷已挂载：设备=\(bsdName, privacy: .public) 可写=\(mounted.writable, privacy: .public)")
             // Read-only without a refusal: the extension kept it so (e.g. an
             // interrupted write it could not safely roll back).
             return (mounted.path, mounted.writable, mounted.writable ? nil : .writeNotEnabled)
-        } catch let refusal as HelperDiskFailure where [.ntfsDirty, .windowsHibernated, .windowsLogUnclean].contains(refusal) {
+        } catch let refusal as HelperDiskFailure where [.ntfsDirty, .windowsHibernated, .windowsLogUnclean, .bitLockerInspectionFailed].contains(refusal) {
             logger.notice("BitLocker 卷拒绝写入（\(refusal.rawValue, privacy: .public)），改为只读挂载")
             // The refusing extension instance exits shortly after to release the device.
             var lastError: any Error = refusal
             for attempt in 0..<4 {
-                if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
-                do { return (try await mount(request, key: key, uid: uid, writable: false).path, false, refusal) }
-                catch { lastError = error }
+                if attempt > 0 { try await Task.sleep(for: retryDelay) }
+                do { return (try await attemptMount(false).path, false, refusal) }
+                catch {
+                    guard refusal == .bitLockerInspectionFailed else {
+                        lastError = error
+                        continue
+                    }
+                    // A second NTFS open can fail even read-only. Keep the original
+                    // diagnosis for command failures, but propagate identity and other errors.
+                    guard let mountError = error as? SystemMountError,
+                          case .commandFailed = mountError else { throw error }
+                }
             }
             throw lastError
         }
@@ -237,7 +270,7 @@ enum HelperBitLockerService {
             try HelperMountDirectory(root: BitLockerMountPoint.root).createLeaf(id, owner: uid,
                 mounted: Set(try SystemMountRecord.current().map(\.path)))
             let loan = command.asOwner ? try SystemHelperWriteMountBackend.DeviceLoan.lend(request.bsdName, to: uid) : nil
-            let mount = { try await HelperLaunchctl.run(command.arguments, environment: command.environment) }
+            let mount = { try await HelperLaunchctl.run(command.arguments, environment: command.environment, bitLockerWrite: writable) }
             if let loan { try await loan.duringMount(mount) }
             else { try await mount() }
             let fresh = try DeviceMetadata.read(request.bsdName)
@@ -345,7 +378,7 @@ enum HelperLaunchctl {
         text.replacingOccurrences(of: "volisle-bde=[0-9A-Fa-f]+", with: "volisle-bde=…", options: .regularExpression)
     }
 
-    static func run(_ arguments: [String], environment: [String: String]) async throws {
+    static func run(_ arguments: [String], environment: [String: String], bitLockerWrite: Bool = false) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             let process = Process()
             process.executableURL = URL(filePath: "/bin/launchctl"); process.arguments = arguments
@@ -366,7 +399,7 @@ enum HelperLaunchctl {
                 }
                 if p.terminationReason != .exit { continuation.resume(throwing: SystemMountError.commandInterrupted) }
                 else if p.terminationStatus != 0 {
-                    continuation.resume(throwing: HelperDiskFailure.mountRefusal(text) ?? SystemMountError.commandFailed(p.terminationStatus))
+                    continuation.resume(throwing: HelperDiskFailure.mountRefusal(text, bitLockerWrite: bitLockerWrite) ?? SystemMountError.commandFailed(p.terminationStatus))
                 }
                 else { continuation.resume() }
             }
@@ -388,9 +421,13 @@ public enum HelperBitLockerClient {
     static let timeout: TimeInterval = 120
 
     public static func isBitLocker(partition bsdName: String) async throws -> Bool {
+        try await access(partition: bsdName) != .notBitLocker
+    }
+
+    public static func access(partition bsdName: String) async throws -> BitLockerAccess {
         let reply = try await send(try request(bsdName, kind: nil, secret: nil))
         guard let value = reply.isBitLocker else { throw HelperServiceError.invalidReply }
-        return value
+        return reply.access ?? (value ? .credentials : .notBitLocker)
     }
 
     /// Returns where the volume is mounted and whether it came out writable.

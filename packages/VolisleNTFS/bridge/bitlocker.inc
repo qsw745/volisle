@@ -199,9 +199,10 @@ static const uint8_t *bde_find(const uint8_t *p, const uint8_t *end, uint16_t vt
 }
 
 static int bde_parse_block(const nk_io *io, int64_t offset, uint8_t *buf, size_t cap, size_t *entries_len,
-                           int64_t *header_offset, int64_t *header_sectors, int64_t *encrypted, uint32_t *method) {
+                           int64_t *header_offset, int64_t *header_sectors, int64_t *encrypted, uint32_t *method, uint16_t *current, uint16_t *target) {
     if (offset <= 0 || offset > io->size - 64 - 48 || bde_read(io, buf, 64 + 48, offset)) return -1;
     if (memcmp(buf, "-FVE-FS-", 8) || bde_le16(buf + 10) != 2) return -1;
+    *current = bde_le16(buf + 12); *target = bde_le16(buf + 14);
     *encrypted = (int64_t)bde_le64(buf + 16);
     *header_sectors = bde_le32(buf + 28);
     *header_offset = (int64_t)bde_le64(buf + 56);
@@ -216,6 +217,95 @@ int nk_bde_probe(const nk_io *io) {
     uint8_t boot[512];
     if (!io || !io->pread || io->size < 512 || bde_read(io, boot, 512, 0)) return -1;
     return memcmp(boot + 3, "-FVE-FS-", 8) == 0 ? 1 : 0;
+}
+
+/* V2 on-disk states are not the Win32 GetConversionStatus enum.
+ * In particular, a paused conversion can still advertise the full length. */
+static int bde_access_block(const uint8_t *entries, size_t len, uint16_t current, uint16_t target,
+                            int64_t encrypted, int64_t size) {
+    if (current == 2 || current == 5) return NK_ACCESS_CONVERTING;
+    if (current != 4 || target != 4 || encrypted != size) return NK_ACCESS_UNSUPPORTED;
+    int count = 0, clear = 0, password = 0, recovery = 0;
+    const uint8_t *p = entries, *end = entries + len;
+    while (p < end) {
+        if (end - p < 8) return NK_ACCESS_UNSUPPORTED;
+        uint16_t n = bde_le16(p);
+        if (n < 8 || n > end - p) return NK_ACCESS_UNSUPPORTED;
+        if (bde_le16(p + 2) == 2) {
+            if (n < 36 || bde_le16(p + 4) != 8) return NK_ACCESS_UNSUPPORTED;
+            count++;
+            switch (bde_le16(p + 34)) {
+            case 0: clear++; break;
+            case 0x0800: recovery++; break;
+            case 0x2000: password++; break;
+            }
+        }
+        p += n;
+    }
+    if (clear && count == 1) return NK_ACCESS_CLEAR_RO;
+    if (password) return NK_ACCESS_CREDENTIAL;
+    if (recovery) return NK_ACCESS_RECOVERY;
+    return NK_ACCESS_UNSUPPORTED;
+}
+
+/* Compare all readable replicas. Never offer clear access from a lone,
+ * stale, unreadable or conflicting replica. No key is returned by probing. */
+int nk_bde_access(const nk_io *io) {
+    uint8_t boot[512];
+    if (!io || !io->pread || io->size < 512 || bde_read(io, boot, sizeof boot, 0)) return -1;
+    if (memcmp(boot + 3, "-FVE-FS-", 8)) return NK_ACCESS_NONE;
+    int sector = bde_le16(boot + 11);
+    if (sector != 512 && sector != 4096) return NK_ACCESS_UNSUPPORTED;
+    /* During Windows 11 decryption, even a paused, partially decrypted
+     * device can report 4/4 and the entire size in every metadata replica.
+     * The EOW layout uses a per-region bitmap; our contiguous reader must
+     * never open it, including with a previously derived key. */
+    static const uint8_t eow[16] = {0x3b,0x4d,0xa8,0x92,0x80,0xdd,0x0e,0x4d,0x9e,0x4e,0xb1,0xe3,0x28,0x4e,0xae,0xd8};
+    static const uint8_t standard[16] = {0x3b,0xd6,0x67,0x49,0x29,0x2e,0xd8,0x4a,0x83,0x99,0xf6,0xa3,0x39,0xe3,0xd0,0x01};
+    if (!memcmp(boot + 160, eow, sizeof eow)) {
+        for (int i = 0; i < 2; i++) {
+            uint64_t off = bde_le64(boot + 200 + i * 8);
+            uint8_t desc[512];
+            if (off && off % sector == 0 && off <= (uint64_t)io->size - sizeof desc &&
+                !bde_read(io, desc, sizeof desc, (int64_t)off) && !memcmp(desc, "FVE-EOW", 8) &&
+                bde_le16(desc + 8) == 56 && bde_le16(desc + 10) >= 56)
+                return NK_ACCESS_CONVERTING;
+        }
+        return NK_ACCESS_UNSUPPORTED;
+    }
+    if (memcmp(boot + 160, standard, sizeof standard)) return NK_ACCESS_UNSUPPORTED;
+    uint8_t *buf = malloc(BDE_META_REGION);
+    if (!buf) return -1;
+    int result = -1, valid = 0;
+    uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+    for (int i = 0; i < 3; i++) {
+        int64_t off = (int64_t)bde_le64(boot + 176 + 8 * i);
+        int64_t hdr, sectors, encrypted;
+        uint16_t current, target;
+        uint32_t method;
+        size_t len;
+        if (bde_parse_block(io, off, buf, BDE_META_REGION, &len, &hdr, &sectors, &encrypted,
+                            &method, &current, &target)) continue;
+        int access = bde_access_block(buf, len, current, target, encrypted, io->size);
+        if (access == NK_ACCESS_CONVERTING) { result = access; break; }
+        if ((valid && result != access) || method < 0x8000 || method > 0x8005) {
+            result = NK_ACCESS_UNSUPPORTED; break;
+        }
+        if (access == NK_ACCESS_CLEAR_RO) {
+            uint8_t hash[CC_SHA256_DIGEST_LENGTH];
+            CC_SHA256(buf, (CC_LONG)len, hash);
+            if (valid && memcmp(digest, hash, sizeof hash)) { result = NK_ACCESS_UNSUPPORTED; break; }
+            memcpy(digest, hash, sizeof hash);
+            for (int j = 0; j < i; j++)
+                if (off == (int64_t)bde_le64(boot + 176 + 8 * j)) { result = NK_ACCESS_UNSUPPORTED; goto done; }
+        }
+        result = access;
+        valid++;
+    }
+done:
+    memset_s(buf, BDE_META_REGION, 0, BDE_META_REGION); free(buf);
+    if (result < 0 || (result == NK_ACCESS_CLEAR_RO && valid != 3)) return NK_ACCESS_UNSUPPORTED;
+    return result;
 }
 
 static int bde_set_keys(nk_bde *b, const uint8_t *fvek, size_t len) {
@@ -263,7 +353,8 @@ static nk_bde *bde_unlock(const nk_io *io, int kind, const char *secret, uint8_t
     if (!errbuf || !errlen) { errbuf = scratch; errlen = sizeof(scratch); }
     errbuf[0] = 0;
     uint8_t boot[512];
-    if (!io || !io->pread || !secret || (kind != NK_BDE_PASSWORD && kind != NK_BDE_RECOVERY && kind != NK_BDE_KEY) ||
+    if (!io || !io->pread || !secret || (kind != NK_BDE_PASSWORD && kind != NK_BDE_RECOVERY && kind != NK_BDE_KEY && kind != NK_BDE_CLEAR_RO) ||
+        (kind == NK_BDE_CLEAR_RO && (!io->readonly || *secret || vmk_out)) ||
         io->size < 1024 * 1024 || bde_read(io, boot, 512, 0)) {
         snprintf(errbuf, errlen, "invalid request"); errno = EINVAL; return NULL;
     }
@@ -277,9 +368,11 @@ static nk_bde *bde_unlock(const nk_io *io, int kind, const char *secret, uint8_t
     if (!entries) { errno = ENOMEM; return NULL; }
     int64_t header_offset = 0, header_sectors = 0, encrypted = 0;
     uint32_t method = 0;
+    uint16_t current = 0, target = 0;
+    int access = nk_bde_access(io);
     int parsed = 0;
     for (int i = 0; i < 3 && !parsed; i++)
-        parsed = !bde_parse_block(io, meta[i], entries, cap, &entries_len, &header_offset, &header_sectors, &encrypted, &method);
+        parsed = !bde_parse_block(io, meta[i], entries, cap, &entries_len, &header_offset, &header_sectors, &encrypted, &method, &current, &target);
     nk_bde *b = NULL;
     uint8_t initial[32], stretched[32], vmk[64], fvek[64];
     size_t vmk_len = 0, fvek_len = 0;
@@ -287,7 +380,14 @@ static nk_bde *bde_unlock(const nk_io *io, int kind, const char *secret, uint8_t
     int error = EIO;
     if (!parsed) { snprintf(errbuf, errlen, "no readable metadata (Vista or damaged)"); error = ENOTSUP; goto fail; }
     if (method < 0x8000 || method > 0x8005) { snprintf(errbuf, errlen, "unsupported method 0x%04x", method); error = ENOTSUP; goto fail; }
-    if (encrypted != io->size) { snprintf(errbuf, errlen, "not fully encrypted"); error = ENOTSUP; goto fail; }
+    if (access == NK_ACCESS_CONVERTING || current == 2 || current == 5) {
+        snprintf(errbuf, errlen, "conversion incomplete"); error = ENOTSUP; goto fail;
+    }
+    if (access <= 0 || access == NK_ACCESS_UNSUPPORTED ||
+        access != bde_access_block(entries, entries_len, current, target, encrypted, io->size) ||
+        (kind == NK_BDE_CLEAR_RO) != (access == NK_ACCESS_CLEAR_RO)) {
+        snprintf(errbuf, errlen, "unsupported volume state"); error = ENOTSUP; goto fail;
+    }
     int64_t header_length = header_sectors * sector;
     if (header_length <= 0 || header_length > 1024 * 1024 || header_offset <= 0 || header_offset > io->size - header_length) {
         snprintf(errbuf, errlen, "invalid header relocation"); error = ENOTSUP; goto fail;
@@ -296,11 +396,11 @@ static nk_bde *bde_unlock(const nk_io *io, int kind, const char *secret, uint8_t
     if (kind == NK_BDE_KEY) {
         if (bde_hex_key(secret, vmk)) { snprintf(errbuf, errlen, "invalid key"); error = EINVAL; goto fail; }
         vmk_len = 32; unlocked = candidates = 1;
-    } else if ((kind == NK_BDE_PASSWORD ? bde_password_initial(secret, initial) : bde_recovery_initial(secret, initial))) {
+    } else if (kind != NK_BDE_CLEAR_RO && (kind == NK_BDE_PASSWORD ? bde_password_initial(secret, initial) : bde_recovery_initial(secret, initial))) {
         snprintf(errbuf, errlen, kind == NK_BDE_PASSWORD ? "invalid password" : "invalid recovery password");
         error = EACCES; goto fail;
     }
-    uint16_t wanted = kind == NK_BDE_PASSWORD ? 0x2000 : 0x0800;
+    uint16_t wanted = kind == NK_BDE_CLEAR_RO ? 0 : kind == NK_BDE_PASSWORD ? 0x2000 : 0x0800;
     for (const uint8_t *p = entries, *end = entries + entries_len; end - p >= 8 && !unlocked;) {
         uint16_t size = bde_le16(p);
         if (size < 8 || size > end - p) break;
@@ -309,7 +409,13 @@ static nk_bde *bde_unlock(const nk_io *io, int kind, const char *secret, uint8_t
             const uint8_t *props = p + 8 + 28, *pend = p + size;
             size_t stretch_len = 0, ccm_len = 0;
             const uint8_t *stretch = bde_find(props, pend, 3, &stretch_len), *ccm = bde_find(props, pend, 5, &ccm_len);
-            if (stretch && ccm && stretch_len >= 20) {
+            if (kind == NK_BDE_CLEAR_RO) {
+                size_t key_len = 0;
+                const uint8_t *key = bde_find(props, pend, 1, &key_len);
+                if (key && key_len == 36 && ccm)
+                    unlocked = !bde_unwrap(key + 4, 32, ccm, ccm_len, vmk, &vmk_len, &vmk_method) && vmk_len == 32;
+                if (!unlocked) { snprintf(errbuf, errlen, "clear protector invalid"); error = ENOTSUP; goto fail; }
+            } else if (stretch && ccm && stretch_len >= 20) {
                 bde_stretch(initial, stretch + 4, stretched);
                 unlocked = !bde_unwrap(stretched, 32, ccm, ccm_len, vmk, &vmk_len, &vmk_method) && vmk_len == 32;
             }

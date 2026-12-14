@@ -82,7 +82,7 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     /// The file system component refused writes after its own read-only check.
     case ntfsDirty, windowsHibernated, windowsLogUnclean
     /// BitLocker unlock: not BitLocker, wrong secret, or a form this version cannot read.
-    case notBitLocker, bitLockerWrongSecret, bitLockerUnsupported
+    case notBitLocker, bitLockerWrongSecret, bitLockerUnsupported, bitLockerInspectionFailed
     /// Turning on writing: the system mount through Volisle's extension failed,
     /// or it succeeded but the extension kept the disk read-only.
     case mountFailed, writeNotEnabled
@@ -126,6 +126,7 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
         case .staleEntriesRestoreFailed: String(localized: "修复中途失败，而且没能完全还原。请不要在 Mac 上继续写入这块盘，尽快接回 Windows，在“属性 → 工具 → 检查”中检查磁盘。")
         case .sameVolumeWriting: String(localized: "另一块和这块一模一样的盘（例如克隆出来的盘）正在读写，两块盘的 NTFS 序列号相同，同一时间只能写其中一块。这块盘保持只读，数据不受影响；先推出另一块再开启读写。")
         case .notBitLocker: String(localized: "这个分区不是 BitLocker 加密分区。")
+        case .bitLockerInspectionFailed: String(localized: "解密后无法确认 NTFS 分区能否安全写入，只读打开也未成功。请在 Windows 中解锁，先备份重要文件，再检查分区。")
         case .bitLockerWrongSecret: String(localized: "密码或恢复密钥不正确。")
         case .bitLockerUnsupported: String(localized: "这块盘的加密格式或解锁方式暂不支持。请确认磁盘已完成加密，并使用密码或 48 位恢复密钥解锁；如果 Windows 正在加密或解密，请等待完成后再试。")
         case .invalidRequest: String(localized: "磁盘检查请求无效。")
@@ -146,7 +147,7 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     }
     /// `mount` reports the file system component's refusal on stderr. Only
     /// these fixed reasons are recognized; nothing else from the text crosses XPC.
-    static func mountRefusal(_ stderr: String) -> Self? {
+    static func mountRefusal(_ stderr: String, bitLockerWrite: Bool = false) -> Self? {
         guard let line = stderr.split(separator: "\n").first(where: {
             $0.contains("Operation ended with error:") || $0.contains("Final mount step ended with error:")
         }) else { return nil }
@@ -156,6 +157,8 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
         if line.contains("[journal:") { return .interruptedWriteRetry }
         if line.contains("[media:writeProtected]") { return .writeProtected }
         if line.contains("[check:markCopies]") { return .markHalfWritten }
+        // Only the encrypted write path can retry this specific refusal read-only.
+        if bitLockerWrite && line.hasSuffix("无法确认 NTFS 卷安全，拒绝可写挂载。") { return .bitLockerInspectionFailed }
         if line.contains("脏标记") { return .ntfsDirty }
         if line.contains("休眠") { return .windowsHibernated }
         if line.contains("日志") { return .windowsLogUnclean }

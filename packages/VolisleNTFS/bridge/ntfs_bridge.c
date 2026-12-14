@@ -195,10 +195,12 @@ static nk_volume *mount_unchecked(const nk_io *io, char *errbuf, size_t errlen) 
     ntfs_mount_flags flags = io->readonly ? NTFS_MNT_RDONLY : NTFS_MNT_FORENSIC;
     ntfs_volume *vol = ntfs_device_mount(dev, flags);
     if (!vol) {
+        int saved = errno ? errno : EIO;
         if (errbuf && errlen)
-            snprintf(errbuf, errlen, "ntfs_device_mount: %s", strerror(errno));
+            snprintf(errbuf, errlen, "ntfs_device_mount: %s", strerror(saved));
         ntfs_device_free(dev);
         free(c);
+        errno = saved;
         return NULL;
     }
     nk_volume *v = calloc(1, sizeof(*v));
@@ -1478,6 +1480,7 @@ int nk_format(const nk_io *io, const char *label, int sector_size, char *errbuf,
 #ifdef NK_NO_BITLOCKER
 /* The store build leaves BitLocker volumes to the system and carries no cipher
  * code at all: nothing to declare for export, nothing unused to review. */
+int nk_bde_access(const nk_io *io) { (void)io; return 0; }
 int nk_bde_probe(const nk_io *io) { (void)io; return 0; }
 nk_bde *nk_bde_open(const nk_io *io, int kind, const char *secret, char *errbuf, size_t errlen) {
     (void)io; (void)kind; (void)secret;

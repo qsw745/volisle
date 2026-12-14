@@ -94,3 +94,14 @@ struct DiagnosticEventsTests {
         #expect(report.schemaVersion == 4)
     }
 }
+
+@Test("挂载诊断保留失败阶段和错误码，去掉恢复密钥与挂载凭据")
+func bitLockerMountDiagnosticsRedaction() {
+    let status = "nk_mount_io failed: stage=ntfs errno=5 readonly=true bitlocker=true"
+    let secret = String(repeating: "7", count: 64)
+    for separator in ["-", " ", ""] {
+        let recovery = Array(repeating: "123456", count: 8).joined(separator: separator)
+        let line = DiagnosticEvents.sanitize(status + " volisle-bde=" + secret + " " + recovery + " " + secret)
+        #expect(line == status + " volisle-bde=… <key> <id>")
+    }
+}

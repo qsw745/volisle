@@ -175,7 +175,7 @@ struct MainView: View {
                                     Text(volume.name).lineLimit(1)
                                     Text(sidebarState(volume)).font(.caption).foregroundStyle(.secondary)
                                 }
-                            } icon: { Image(systemName: bitLocker.isBitLocker(volume) ? (bitLocker.mountURL(for: volume) == nil ? "lock" : "lock.open") : "externaldrive") }
+                            } icon: { Image(systemName: bitLocker.isBitLocker(volume) ? (bitLocker.mountURL(for: volume) == nil ? bitLocker.access(for: volume).unmountedIcon : "lock.open") : "externaldrive") }
                             .padding(.vertical, 5).tag(volume.id)
                         }
                     }
@@ -571,7 +571,7 @@ struct MainView: View {
     /// Sidebar subtitle: the one fact a user scans for across several disks.
     private func sidebarState(_ volume: VolumeSnapshot) -> String {
         if bitLocker.isBitLocker(volume) {
-            return bitLocker.mountURL(for: volume) == nil ? String(localized: "BitLocker · 已锁定")
+            return bitLocker.mountURL(for: volume) == nil ? bitLocker.access(for: volume).unmountedLabel
                 : bitLocker.isWritable(volume) ? String(localized: "BitLocker · 可读写") : String(localized: "BitLocker · 只读")
         }
         if let foreign = volume.foreignDriver { return "NTFS · " + foreign.status(mountState: volume.mountState) }

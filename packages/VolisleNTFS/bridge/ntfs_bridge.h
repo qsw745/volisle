@@ -256,7 +256,12 @@ int nk_format(const nk_io *io, const char *label, int sector_size, char *errbuf,
  * that key, so a privileged process can hand the mount a key rather than the
  * user's secret. 0 / -1 with errno as nk_bde_open. */
 typedef struct nk_bde nk_bde;
-enum { NK_BDE_PASSWORD = 1, NK_BDE_RECOVERY = 2, NK_BDE_KEY = 3 };
+enum { NK_BDE_PASSWORD = 1, NK_BDE_RECOVERY = 2, NK_BDE_KEY = 3, NK_BDE_CLEAR_RO = 4 };
+/* Access hints only. CLEAR_RO requires a read-only device and an empty secret,
+ * authenticates the volume on open and cannot export a key. */
+enum { NK_ACCESS_NONE, NK_ACCESS_CREDENTIAL, NK_ACCESS_CLEAR_RO,
+       NK_ACCESS_CONVERTING, NK_ACCESS_UNSUPPORTED, NK_ACCESS_RECOVERY };
+int nk_bde_access(const nk_io *io);
 int nk_bde_probe(const nk_io *io);
 nk_bde *nk_bde_open(const nk_io *io, int kind, const char *secret, char *errbuf, size_t errlen);
 int nk_bde_derive_key(const nk_io *io, int kind, const char *secret, char hex_out[65], char *errbuf, size_t errlen);

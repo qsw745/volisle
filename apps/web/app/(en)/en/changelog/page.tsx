@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.14 · December 5, 2026</h2><ul>
+<li>Improved: Launching Volisle directly from the installer disk image (DMG), Downloads, Desktop, or macOS App Translocation now prompts right at launch with a one-click option to move Volisle into Applications and reopen automatically, preventing setup from stalling at step 2 (enabling the file system extension).</li>
+<li>Improved: When Volisle is already present in Applications, the launch prompt detects whether it is the same version, a different version, or already running—offering to open, safely replace, or switch to it—and falls back to revealing Applications in Finder if write permission is unavailable.</li>
+</ul>
 <h2>0.9.13 · November 30, 2026</h2><ul>
 <li>Improved: Better identification of third-party NTFS tools (including iBoysoft NTFS, Tuxera NTFS, Paragon NTFS, macFUSE, TT NTFS, and xNTFS), distinguishing whether a detected volume is mounted or unmounted.</li>
 <li>Fixed: Legacy third-party drivers (such as /Library/Filesystems/ bundles, Tuxera, and macFUSE) do not appear in macOS File System Extensions. Volisle now gives driver-specific disable or cleanup steps instead of always sending you to File System Extensions Settings.</li>

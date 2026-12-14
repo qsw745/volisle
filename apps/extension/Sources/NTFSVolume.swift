@@ -29,6 +29,7 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
     /// BitLocker: the engine sees only the decrypted view; writable only with
     /// the same explicit intent as any daily write mount.
     private let bitLocker: Bool
+    private var clearReadOnly = false
     private var bitLockerKey: String?            // from the mount options
     private var bde: OpaquePointer?              // nk_bde*, guarded by engineQueue
     private var engineWritable = false          // guarded by engineQueue
@@ -226,8 +227,9 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
             var io = journal.makeIO(writable: writable)
             var errbuf = [CChar](repeating: 0, count: 256)
             if bitLocker {
-                guard let key = bitLockerKey else { throw self.posix(EACCES) }
-                guard let handle = nk_bde_open(&io, Int32(NK_BDE_KEY), key, &errbuf, 256) else {
+                guard let key = clearReadOnly && !writable ? "" : bitLockerKey else { throw self.posix(EACCES) }
+                let method = Int32(clearReadOnly ? NK_BDE_CLEAR_RO : NK_BDE_KEY)
+                guard let handle = nk_bde_open(&io, method, key, &errbuf, 256) else {
                     let code = errno
                     log.error("BitLocker 解锁失败 errno=\(code, privacy: .public)")
                     throw self.posix(code == EACCES || code == ENOTSUP ? code : EIO)
@@ -240,6 +242,7 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
                 engineWritable = writable
                 return
             }
+            let mountCode = errno
             if let b = bde { nk_bde_close(b); bde = nil }
             let reason = String(decoding: errbuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             #if VOLISLE_STORE
@@ -247,7 +250,10 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
             // reason is an errno text, never a name from the disk.
             log.error("nk_mount_io failed: \(reason, privacy: .public) 容量=\(self.deviceSize) 块=\(self.resource.blockSize)/\(self.resource.physicalBlockSize) 可写=\(self.resource.isWritable)")
             #else
-            log.error("nk_mount_io failed: \(reason, privacy: .private)")
+            // Log only a fixed stage and numeric errno. Never publish errbuf,
+            // mount options, disk identifiers or key material.
+            let stage = reason.hasPrefix("ntfs_device_mount:") ? "ntfs" : reason.hasPrefix("unsafe NTFS state") ? "inspection" : "bridge"
+            log.error("nk_mount_io failed: stage=\(stage, privacy: .public) errno=\(mountCode, privacy: .public) readonly=\(!writable, privacy: .public) bitlocker=\(self.bitLocker, privacy: .public)")
             #endif
             throw self.posix(EIO)
         }
@@ -670,14 +676,16 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
         return try operationLock.withLock {
         if bitLocker {
             // Never log these options: they carry the key.
-            guard let key = BitLockerMount.key(in: options.taskOptions) else {
+            let key = BitLockerMount.key(in: options.taskOptions)
+            clearReadOnly = BitLockerMount.clearReadOnly(in: options.taskOptions)
+            guard key != nil || clearReadOnly else {
                 log.notice("BitLocker 卷没有随挂载提供密钥，拒绝激活")
                 throw posix(EACCES)
             }
             bitLockerKey = key
             journal.bitLockerKey = key
             #if VOLISLE_DAILY_WRITES
-            readOnly = !WriteMountPolicy.allowsBitLocker(options: options.taskOptions, writable: resource.isWritable,
+            readOnly = clearReadOnly || !WriteMountPolicy.allowsBitLocker(options: options.taskOptions, writable: resource.isWritable,
                                                          byteCount: UInt64(max(0, deviceSize)))
             if !readOnly && recoverInterruptedWrites() != nil { readOnly = true }
             if !readOnly { try WriteMountPolicy.validateInspection(inspectBeforeWritableActivation()) }

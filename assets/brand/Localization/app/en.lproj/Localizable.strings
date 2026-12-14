@@ -240,6 +240,8 @@
 "磁盘检查请求无效。" = "The disk check request is invalid.";
 "仅支持检查外接 USB 磁盘分区。" = "Only partitions on external USB disks can be checked.";
 "磁盘身份已变化，请刷新后重试。" = "The disk’s identity changed. Refresh and try again.";
+"解密后无法确认 NTFS 分区能否安全写入，只读打开也未成功。请在 Windows 中解锁，先备份重要文件，再检查分区。" = "After decryption, the NTFS safety check was inconclusive and the partition could not be opened read-only. Unlock it in Windows, back up important files, then check the partition.";
+"已只读打开。解密后无法确认 NTFS 分区能否安全写入。请先备份重要文件，再到 Windows 中检查分区。" = "Opened read-only because the NTFS safety check after decryption was inconclusive. Back up important files, then check the partition in Windows.";
 "无法核对当前磁盘，请检查连接。" = "Can’t verify this disk. Check the connection.";
 "系统尚未允许后台组件读取此磁盘。" = "macOS hasn’t allowed the background component to read this disk yet.";
 "该分区没有有效的 NTFS 引导标识。" = "This partition doesn’t have a valid NTFS boot signature.";
@@ -385,6 +387,15 @@
 "恢复密钥应为 48 位数字（8 组，每组 6 位），请核对是否有输错的数字。" = "A recovery key has 48 digits (8 groups of 6). Check for a mistyped digit.";
 "请输入密码。" = "Enter the password.";
 "无法锁定这块盘：%@。请关闭正在使用盘内文件的应用后重试。" = "Couldn’t lock this disk: %@. Quit any apps using files on it and try again.";
+"BitLocker · 可只读打开" = "BitLocker · Read-only access";
+"BitLocker · 请确认转换状态" = "BitLocker · Check conversion status";
+"BitLocker · 暂不支持" = "BitLocker · Unsupported";
+"BitLocker · 需要恢复密钥" = "BitLocker · Recovery key required";
+"可以在 Finder 中拷出文件。卸载此卷不会更改 BitLocker 保护状态。" = "Copy files out in Finder. Unmounting this volume leaves BitLocker protection unchanged.";
+"此分区可尝试免密只读打开。盘屿不会向分区写入数据。" = "Try opening this partition read-only without a password. Volisle won’t write to it.";
+"此分区可能仍在加密或解密，盘屿暂不挂载。请在 Windows 中查看进度，先备份重要文件，待操作完成后再连接 Mac。" = "Encryption or decryption may still be in progress. Volisle will leave this partition unmounted. Check progress in Windows and back up important files first. Reconnect to your Mac once the operation finishes.";
+"无法确认此分区的加密状态或解锁方式。请在 Windows 中查看 BitLocker 状态，先备份重要文件。" = "The encryption state or unlock method could not be verified. Check BitLocker in Windows and back up important files first.";
+"只读打开" = "Open Read-Only";
 "BitLocker · 已锁定" = "BitLocker · Locked";
 "BitLocker · 只读" = "BitLocker · Read-Only";
 "BitLocker · 可读写" = "BitLocker · Read-Write";

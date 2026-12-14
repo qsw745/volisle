@@ -42,15 +42,31 @@ import VolisleCore
                     let found = try await HelperWindowsLogClient.examine(partition: arguments[1])
                     FileHandle.standardOutput.write(try JSONEncoder().encode(found) + Data("\n".utf8))
                 } else if arguments.count == 2, arguments[0] == "--helper-bitlocker-probe" {
-                    let found = try await HelperBitLockerClient.isBitLocker(partition: arguments[1])
-                    FileHandle.standardOutput.write(Data("{\"bitLocker\":\(found)}\n".utf8))
-                } else if [3, 4].contains(arguments.count), arguments[0] == "--helper-bitlocker-unlock", ["password", "recovery"].contains(arguments[2]),
+                    let access = try await HelperBitLockerClient.access(partition: arguments[1])
+                    let reply: [String: Any] = ["bitLocker": access != .notBitLocker, "access": access.rawValue]
+                    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: reply) + Data("\n".utf8))
+                } else if [3, 4].contains(arguments.count), arguments[0] == "--helper-bitlocker-unlock",
                           arguments.count == 3 || arguments[3] == "rw" {
-                    // The secret is one line on standard input, never an argument.
-                    guard let line = readLine(strippingNewline: true), !line.isEmpty else { throw HelperServiceError.invalidRequest }
-                    let recovery = arguments[2] == "recovery"
-                    guard let secret = recovery ? BitLockerSecretKind.normalizedRecoveryKey(line) : line else { throw BitLockerError.invalidRecoveryKey }
-                    let result = try await HelperBitLockerClient.unlock(partition: arguments[1], kind: recovery ? .recoveryKey : .password,
+                    let kind: BitLockerSecretKind
+                    let secret: String
+                    switch arguments[2] {
+                    case "clear-ro" where arguments.count == 3:
+                        guard try await HelperBitLockerClient.access(partition: arguments[1]) == .clearReadOnly else {
+                            throw HelperDiskFailure.bitLockerUnsupported
+                        }
+                        kind = .clearReadOnly
+                        secret = ""
+                    case "password", "recovery":
+                        // The secret is one line on standard input, never an argument.
+                        guard let line = readLine(strippingNewline: true), !line.isEmpty else { throw HelperServiceError.invalidRequest }
+                        kind = arguments[2] == "recovery" ? .recoveryKey : .password
+                        guard let value = kind == .recoveryKey ? BitLockerSecretKind.normalizedRecoveryKey(line) : line else {
+                            throw BitLockerError.invalidRecoveryKey
+                        }
+                        secret = value
+                    default: throw HelperServiceError.invalidRequest
+                    }
+                    let result = try await HelperBitLockerClient.unlock(partition: arguments[1], kind: kind,
                                                                         secret: secret, writable: arguments.count == 4)
                     let reply: [String: Any] = ["mountPath": result.url.path, "writable": result.writable,
                                                 "readOnlyReason": result.readOnlyReason?.rawValue ?? NSNull()]

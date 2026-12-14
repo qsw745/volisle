@@ -99,3 +99,78 @@ func readOnlyPolicy() throws {
                                  whole: false, writable: false, content: "7C3457EF-0000-11AA-AA11-00306543ECAC", mounted: false)
     #expect(throws: HelperDiskFailure.unsupportedPartition) { try HelperFormatPolicy.check(apfs, registryID: 42, byteCount: 1 << 30, writable: false) }
 }
+
+@Test("BitLocker 预检无法确认安全时只回退到只读，普通挂载和无关错误不变")
+func bitLockerInspectionFallback() async throws {
+    let refusal = "无法确认 NTFS 卷安全，拒绝可写挂载。"
+    let stderr = "mount: Operation ended with error: " + refusal + "\nmount: Unable to invoke task"
+    #expect(HelperDiskFailure.mountRefusal(stderr) == nil)
+    #expect(HelperDiskFailure.mountRefusal("mount: Operation ended with error: Permission denied\n" + refusal, bitLockerWrite: true) == nil)
+    let error = try #require(HelperDiskFailure.mountRefusal(stderr, bitLockerWrite: true))
+    #expect(error == .bitLockerInspectionFailed)
+    var attempts: [Bool] = []
+    let result = try await HelperBitLockerService.mountWithFallback(bsdName: "disk8s2", retryDelay: .zero) { writable in
+        attempts.append(writable)
+        if writable { throw error }
+        return ("test", false)
+    }
+    #expect(attempts == [true, false])
+    #expect(result.path == "test" && !result.writable && result.reason == .bitLockerInspectionFailed)
+}
+
+@Test("只读也打不开时保留预检原因，介质变化则停止并报告变化")
+func bitLockerReadOnlyFailure() async {
+    for changed in [false, true] {
+        var attempts: [Bool] = []
+        do {
+            _ = try await HelperBitLockerService.mountWithFallback(bsdName: "disk8s2", retryDelay: .zero) { writable in
+                attempts.append(writable)
+                if writable { throw HelperDiskFailure.bitLockerInspectionFailed }
+                if changed { throw VolumeError.identityChanged }
+                throw SystemMountError.commandFailed(69)
+            }
+            Issue.record("挂载失败却报告了成功")
+        } catch {
+            #expect(HelperDiskFailure.from(error) == (changed ? .changedMedia : .bitLockerInspectionFailed))
+        }
+        #expect(attempts == (changed ? [true, false] : [true, false, false, false, false]))
+    }
+}
+
+@Test("BitLocker 只对明确的预检拒绝尝试只读")
+func bitLockerFallbackScope() async throws {
+    for reason in [HelperDiskFailure.ntfsDirty, .windowsHibernated, .windowsLogUnclean] {
+        var attempts: [Bool] = []
+        let result = try await HelperBitLockerService.mountWithFallback(bsdName: "disk8s2", retryDelay: .zero) { writable in
+            attempts.append(writable)
+            if writable { throw reason }
+            if attempts.count == 2 { throw SystemMountError.commandFailed(69) }
+            return ("test", false)
+        }
+        #expect(attempts == [true, false, false])
+        #expect(!result.writable && result.reason == reason)
+    }
+    for error in [HelperDiskFailure.bitLockerWrongSecret, .permissionDenied, .unavailable, .busy] {
+        await #expect(throws: error) {
+            _ = try await HelperBitLockerService.mountWithFallback(bsdName: "disk8s2") { writable in
+                #expect(writable)
+                throw error
+            }
+        }
+    }
+}
+
+@Test("免密请求不能携带密码或请求写入，拒绝状态矛盾的回复")
+func clearReadOnlyRequestValidation() throws {
+    let good = try request(kind: .clearReadOnly, secret: "")
+    #expect(try HelperBitLockerRequest.decode(JSONEncoder().encode(good)) == good)
+    #expect(throws: HelperServiceError.invalidRequest) { try request(kind: .clearReadOnly, secret: "test") }
+    var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(good)) as! [String: Any]
+    fields["writable"] = true
+    #expect(throws: HelperServiceError.invalidRequest) {
+        try HelperBitLockerRequest.decode(JSONSerialization.data(withJSONObject: fields))
+    }
+    #expect(throws: HelperServiceError.invalidReply) {
+        try HelperBitLockerReply.decode(Data(#"{"isBitLocker":false,"access":"clearReadOnly"}"#.utf8))
+    }
+}

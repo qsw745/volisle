@@ -59,6 +59,14 @@ class MemoryDisk:
         for segment in fixture['segments']:
             data = base64.b64decode(segment['data'])
             self.raw[segment['offset']:segment['offset'] + len(data)] = data
+        # Older vectors omit the standard layout GUID and conversion state.
+        # Fill in only the absent non-ciphertext header fields.
+        assert self.raw[160:176] == bytes(16)
+        self.raw[160:176] = bytes.fromhex('3bd66749292ed84a8399f6a339e3d001')
+        # Explicitly model fully encrypted media without changing the reference ciphertext.
+        for offset in (65536, 131072, 196608):
+            assert struct.unpack_from('<HH', self.raw, offset + 12) == (0, 0)
+            struct.pack_into('<HH', self.raw, offset + 12, 4, 4)
         self.writes = 0
         self.fail_read = self.fail_write = self.fail_sync = False
 
@@ -235,9 +243,10 @@ class DiffuserTests(unittest.TestCase):
                 data = base64.b64decode(block)
                 for offset in (65536, 131072, 196608):
                     bad.raw[offset:offset + len(data)] = data
+                    struct.pack_into('<HH', bad.raw, offset + 12, 4, 4)
                 self.assertFalse(bad.open(f['vmk'])[0], label)
                 self.assertEqual(bad.writes, 0)
-            for field, value, fmt in [(100, 0x8006, '<I'), (16, f['size'] - f['sector_size'], '<Q'), (10, 1, '<H')]:
+            for field, value, fmt in [(12, 0, '<I'), (100, 0x8006, '<I'), (16, f['size'] - f['sector_size'], '<Q'), (10, 1, '<H')]:
                 bad = MemoryDisk(f)
                 for offset in (65536, 131072, 196608):
                     struct.pack_into(fmt, bad.raw, offset + field, value)

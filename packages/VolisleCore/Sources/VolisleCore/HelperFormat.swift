@@ -86,7 +86,7 @@ public protocol PartitionMaintenanceEngine: Sendable {
     /// whole volume found nothing wrong. Returns the files and folders checked.
     func clearCheckMarker(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> Int64
     /// `descriptor` is open read-only: whether the partition holds BitLocker.
-    func isBitLocker(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> Bool
+    func bitLockerAccess(descriptor: Int32, blockSize: Int, byteCount: UInt64) throws -> BitLockerAccess
     /// `descriptor` is open read-only. Unlocks with the user's secret and
     /// returns the volume master key as 64 lowercase hex digits.
     func bitLockerKey(descriptor: Int32, blockSize: Int, byteCount: UInt64, kind: BitLockerSecretKind, secret: String) throws -> String

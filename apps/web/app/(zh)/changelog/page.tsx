@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.14 · 2026 年 12 月 5 日</h2><ul>
+<li>改进：从安装包磁盘镜像（DMG）、下载文件夹、桌面或 macOS 隔离路径直接打开盘屿时，现在会在启动时立即提示并支持一键移至“应用程序”文件夹后自动重新打开，避免在首次设置第 2 步（启用文件系统扩展）处卡住。</li>
+<li>改进：如果“应用程序”文件夹里已经装有盘屿，引导窗口会自动区分同版本、不同版本或正在运行的情况，支持直接切换、打开或安全替换；遇到无写权限时也会一键打开访达方便手动拖入。</li>
+</ul>
 <h2>0.9.13 · 2026 年 11 月 30 日</h2><ul>
 <li>改进：更准确地识别常见第三方 NTFS 工具（如 iBoysoft / 赤友 NTFS 助手、Tuxera、Paragon、macFUSE、TT NTFS、xNTFS 等），并区分磁盘“已挂载”与“尚未挂载”的状态。</li>
 <li>修复：部分第三方驱动（如传统内核驱动、/Library/Filesystems/ 下的文件系统插件、Tuxera、macFUSE）并不会出现在 macOS 的“文件系统扩展”列表里。盘屿现在会按对应软件的实际方式给出停用或清理指引，不再一律提示去“文件系统扩展”里关闭。</li>

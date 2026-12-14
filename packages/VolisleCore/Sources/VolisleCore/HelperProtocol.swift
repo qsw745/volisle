@@ -274,7 +274,8 @@ private final class HelperStatusEndpoint: NSObject, VolisleHelperProtocol {
             do {
                 let decoded = try HelperBitLockerRequest.decode(request)
                 if decoded.kind == nil {
-                    result = .init(isBitLocker: try await HelperBitLockerService.probe(decoded), mountPath: nil, failure: nil)
+                    let access = try await HelperBitLockerService.probe(decoded)
+                    result = .init(isBitLocker: access != .notBitLocker, mountPath: nil, failure: nil, access: access)
                 } else {
                     let mounted = try await HelperBitLockerService.unlock(decoded, uid: uid)
                     result = .init(isBitLocker: nil, mountPath: mounted.path, failure: nil, writable: mounted.writable,
