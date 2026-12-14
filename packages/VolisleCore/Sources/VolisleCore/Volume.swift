@@ -42,6 +42,16 @@ public struct VolumeIdentity: Hashable, Sendable, Codable {
     }
 }
 public enum MountState: String, Sendable, Codable { case unmounted, readOnly, readWrite, unknown }
+extension MountState {
+    public var displayName: String {
+        switch self {
+        case .readOnly: String(localized: "只读")
+        case .readWrite: String(localized: "可读写")
+        case .unmounted: String(localized: "未挂载")
+        case .unknown: String(localized: "状态待确认")
+        }
+    }
+}
 public enum SafetyStatus: Equatable, Sendable { case unknown, clean, risk(String) }
 public enum OperationState: Equatable, Sendable {
     case idle, authorizing, mounting, unmounting, busy, failed(String), awaitingVerification
@@ -59,6 +69,9 @@ public struct VolumeSnapshot: Identifiable, Equatable, Sendable {
     public let mountState: MountState
     public let isExternal: Bool
     public let isProtected: Bool
+    /// Presentation metadata only. Keep hidden partitions in discovery for whole-device operations.
+    public let hiddenFromDiskList: Bool
+    public let isFAT32: Bool
     public let safety: SafetyStatus
     /// How the device is attached (Disk Arbitration's protocol, e.g. "USB").
     public let deviceProtocol: String?
@@ -67,7 +80,10 @@ public struct VolumeSnapshot: Identifiable, Equatable, Sendable {
     public init(identity: VolumeIdentity, bsdName: String, name: String, fileSystem: String,
                 deviceName: String, totalBytes: Int64?, availableBytes: Int64?, mountURL: URL?,
                 mountState: MountState, isExternal: Bool, isProtected: Bool, safety: SafetyStatus = .unknown,
-                deviceProtocol: String? = nil, foreignDriver: ForeignNTFSDriver? = nil) {
+                deviceProtocol: String? = nil, foreignDriver: ForeignNTFSDriver? = nil,
+                hiddenFromDiskList: Bool = false, isFAT32: Bool = false) {
+        self.hiddenFromDiskList = hiddenFromDiskList
+        self.isFAT32 = isFAT32
         self.deviceProtocol = deviceProtocol; self.foreignDriver = foreignDriver
         self.identity = identity; self.bsdName = bsdName; self.name = name; self.fileSystem = fileSystem
         self.deviceName = deviceName; self.totalBytes = totalBytes; self.availableBytes = availableBytes
@@ -76,7 +92,41 @@ public struct VolumeSnapshot: Identifiable, Equatable, Sendable {
     }
     public var isNTFS: Bool { fileSystem.lowercased() == "ntfs" }
     /// What the user knows the disk as: another driver's kind ("ttntfs") is still NTFS.
-    public var displayFileSystem: String { foreignDriver == nil ? fileSystem.uppercased() : "NTFS" }
+    public var displayFileSystem: String {
+        if foreignDriver != nil { return "NTFS" }
+        switch fileSystem.lowercased() {
+        case "exfat": return "exFAT"
+        case "msdos", "fat": return isFAT32 ? "FAT32" : "FAT"
+        case "hfs", "hfs+": return "Mac OS Extended"
+        default: return fileSystem.uppercased()
+        }
+    }
+
+    public func appearsInDiskList(confirmedBitLocker: Bool) -> Bool {
+        guard isExternal, !isProtected, !hiddenFromDiskList,
+              deviceProtocol != "Virtual Interface", deviceProtocol != "Disk Image" else { return false }
+        if isUnrecognizedWindows { return confirmedBitLocker }
+        if isNTFS || foreignDriver != nil { return true }
+        // Include other mounted user volumes, but not unmounted APFS helper volumes.
+        return mountURL != nil || ["exfat", "msdos", "fat", "fat32", "hfs", "hfs+"].contains(fileSystem.lowercased())
+    }
+
+    public var isSystemManaged: Bool { !isNTFS && foreignDriver == nil && !isUnrecognizedWindows }
+
+    public var systemAccessDescription: String? {
+        guard isSystemManaged else { return nil }
+        switch mountState {
+        case .readWrite where mountURL != nil:
+            switch fileSystem.lowercased() {
+            case "exfat", "msdos", "fat", "fat32", "apfs", "hfs", "hfs+":
+                return String(localized: "系统原生支持读写，无需开启。可直接在 Finder 中使用。")
+            default: return String(localized: "可以直接在 Finder 和其他应用中新建、编辑和保存文件。")
+            }
+        case .readOnly: return String(localized: "此卷当前为只读。盘屿仅为 NTFS 卷提供读写功能。")
+        case .unmounted: return String(localized: "这个卷尚未挂载，可前往“磁盘工具”查看。")
+        default: return String(localized: "状态待确认")
+        }
+    }
     /// An external Windows data partition in which macOS found no file system:
     /// BitLocker, when the helper confirms it.
     public static let unrecognizedWindowsKind = "windows-unrecognized"

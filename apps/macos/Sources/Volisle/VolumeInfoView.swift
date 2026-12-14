@@ -18,7 +18,11 @@ struct VolumeInfoView: View {
                         LabeledContent("文件系统", value: bitLocker ? String(localized: "BitLocker（NTFS）") : volume.displayFileSystem)
                         LabeledContent("设备", value: volume.deviceName)
                         LabeledContent("容量", value: formatBytes(volume.totalBytes))
-                        LabeledContent("盘屿读写引擎", value: engineStatus.title)
+                        if volume.isSystemManaged {
+                            LabeledContent("读写状态", value: volume.mountState.displayName)
+                        } else {
+                            LabeledContent("盘屿读写引擎", value: engineStatus.title)
+                        }
                     } footer: {
                         notes(volume)
                     }
@@ -36,7 +40,7 @@ struct VolumeInfoView: View {
 
     @ViewBuilder private func notes(_ volume: VolumeSnapshot) -> some View {
         let lines = [
-            volume.mountState != .readWrite ? String(localized: "读写状态来自系统。盘屿启用读写前会先检查磁盘。") : nil,
+            volume.isSystemManaged ? volume.systemAccessDescription : volume.mountState != .readWrite ? String(localized: "读写状态来自系统。盘屿启用读写前会先检查磁盘。") : nil,
             volume.fileSystem.lowercased() == "apfs" ? String(localized: "APFS 卷可能共享容器空间，各卷容量不能直接相加。") : nil,
         ].compactMap { $0 }
         if !lines.isEmpty {

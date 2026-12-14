@@ -50,7 +50,7 @@ struct DiskCheckView: View {
                 .accessibilityLabel(label(item.status))
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title).fontWeight(.medium)
-                Text(item.detail).font(.callout).foregroundStyle(.secondary)
+                Text(item.detail).readingFont(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if let action = item.action {
                     Button(title(action)) {

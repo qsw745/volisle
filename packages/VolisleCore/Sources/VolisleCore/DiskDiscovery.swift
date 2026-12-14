@@ -90,10 +90,12 @@ public final class DiskDiscovery {
         var available: Int64?
         var total = (d[kDADiskDescriptionMediaSizeKey] as? NSNumber)?.int64Value
         var mountedType = hiddenType
+        var noBrowse = false
         if let url {
             var status = statfs()
             if statfs(url.path, &status) == 0 {
                 mountedType = withUnsafeBytes(of: status.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                noBrowse = status.f_flags & UInt32(MNT_DONTBROWSE) != 0
                 state = status.f_flags & UInt32(MNT_RDONLY) != 0 ? .readOnly : .readWrite
                 available = Int64(clamping: status.f_bavail) * Int64(status.f_bsize)
                 total = Int64(clamping: status.f_blocks) * Int64(status.f_bsize)
@@ -119,6 +121,9 @@ public final class DiskDiscovery {
                                       connection: same ? (previous?.identity.connection ?? UUID()) : UUID(),
                                       mediaRegistryID: evidence.registryID, mediaFingerprint: evidence.fingerprint)
         let model = text(kDADiskDescriptionDeviceModelKey)?.trimmingCharacters(in: .whitespaces) ?? String(localized: "外接设备")
+        let content = text(kDADiskDescriptionMediaContentKey)?.uppercased()
+        let hidden = Self.hideFromDiskList(content: content, noBrowse: noBrowse,
+            network: d[kDADiskDescriptionVolumeNetworkKey] as? Bool == true)
         records[name] = .init(identity: identity, bsdName: name,
             name: text(kDADiskDescriptionVolumeNameKey) ?? (unrecognizedWindows ? String(localized: "加密的 Windows 分区") : String(localized: "未命名卷")),
             fileSystem: unrecognizedWindows ? VolumeSnapshot.unrecognizedWindowsKind : kind ?? hiddenType ?? String(localized: "未知"),
@@ -127,10 +132,22 @@ public final class DiskDiscovery {
             isProtected: url?.path == "/" || url?.path.hasPrefix("/System/") == true,
             deviceProtocol: text(kDADiskDescriptionDeviceProtocolKey),
             foreignDriver: ForeignNTFSDriver.detect(volumeKind: kind, mountedType: mountedType,
-                                                    mediaContent: text(kDADiskDescriptionMediaContentKey)))
+                                                    mediaContent: text(kDADiskDescriptionMediaContentKey)),
+            hiddenFromDiskList: hidden,
+            isFAT32: content == "DOS_FAT_32" || text(kDADiskDescriptionVolumeTypeKey)?.contains("FAT32") == true)
         carried.removeValue(forKey: name)
         publish()
     }
+    static func hideFromDiskList(content: String?, noBrowse: Bool, network: Bool) -> Bool {
+        if noBrowse || network { return true }
+        switch content {
+        case "EFI", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "APPLE_BOOT",
+             "426F6F74-0000-11AA-AA11-00306543ECAC", "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC":
+            return true
+        default: return false
+        }
+    }
+
     /// The type of the file system mounted from this device, from the kernel's mount table.
     private static func mountedType(device: String) -> String? {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
@@ -145,6 +162,9 @@ public final class DiskDiscovery {
     }
     private func publish() {
         volumes = carried.merging(records) { _, live in live }.values.sorted { ($0.deviceGroup, $0.name, $0.bsdName) < ($1.deviceGroup, $1.name, $1.bsdName) }
+    }
+    public func listedVolumes(bitLocker: BitLockerController) -> [VolumeSnapshot] {
+        volumes.filter { $0.appearsInDiskList(confirmedBitLocker: bitLocker.isBitLocker($0)) }
     }
     public func revalidate(_ identity: VolumeIdentity) -> VolumeSnapshot? {
         guard let cached = current(identity), let session,

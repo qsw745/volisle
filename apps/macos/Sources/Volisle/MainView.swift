@@ -11,12 +11,15 @@ struct MainView: View {
     var mountCycle: MountCycles
     var helperService: HelperServiceController
     var copies: CopyQueue
+    var bitLocker: BitLockerController
     var refreshRuntime: () async -> Void
+    @AppStorage(DiskListPreference.key) private var showOtherFileSystems = true
+    @State private var otherDisksExpanded = false
     @State private var showSetup = false
     @State private var setupOffered = false
     @State private var showMoveToApplications = false
     @State private var moveOffered = false
-    @State private var selection: VolumeIdentity?
+    @Binding var selection: VolumeIdentity?
     @State private var operationError: String?
     @State private var checkingVolume: VolumeSnapshot?
     @State private var writingVolume: VolumeSnapshot?
@@ -54,10 +57,10 @@ struct MainView: View {
             && mountCycle.session(for: target.volume)?.operation?.id == target.session
             && mountCycle.isWritable(target.volume)
     }
-    @State private var bitLocker = BitLockerController()
-    /// A Windows-disk assistant: other file systems belong to Finder and Disk Utility.
-    /// NTFS that another driver mounted is listed too, with how to hand it over.
-    private var volumes: [VolumeSnapshot] { discovery.volumes.filter { $0.isNTFS || $0.foreignDriver != nil || bitLocker.isBitLocker($0) } }
+    private var diskList: DiskListPresentation {
+        DiskListPresentation(discovery.listedVolumes(bitLocker: bitLocker), showOthers: showOtherFileSystems)
+    }
+    private var volumes: [VolumeSnapshot] { diskList.visible(expanded: otherDisksExpanded) }
     /// Partitions macOS could not read that may be BitLocker; asked again when the helper connects.
     private var bitLockerCandidates: [String] {
         discovery.volumes.filter(\.isUnrecognizedWindows).map { $0.identity.connection.uuidString } + [String(describing: helperService.state), "\(showErase)"]
@@ -73,7 +76,10 @@ struct MainView: View {
         if windowsLog.phase == .recovering { return String(localized: "正在 Mac 上恢复磁盘，请勿拔出…") }
         if staleEntries.phase == .repairing { return String(localized: "正在 Mac 上修复磁盘，请勿拔出…") }
         if let error = barCycle?.lastError ?? mountCycle.lastError { return named(error) }
-        if mountCycle.isBusy { return named(String(localized: "正在检查磁盘，请稍候…")) }
+        if mountCycle.isBusy {
+            let phase = mountCycle.slots.first(where: \.isBusy)?.operation?.phase
+            return named(phase?.progressMessage ?? String(localized: "正在检查磁盘，请稍候…"))
+        }
         let errors: [String?] = [actions.lastError, autoMount.lastError, manualMount.lastError]
         if let error = errors.compactMap({ $0 }).first { return error }
         if let notice = actions.notice { return notice }
@@ -162,31 +168,56 @@ struct MainView: View {
         CheckMarkerTarget(bsdName: volume.bsdName, name: volume.name, volumeUUID: volume.identity.volumeUUID,
                           markHalfWritten: refusal(for: volume)?.failure == .markHalfWritten, identity: volume.identity)
     }
-    private var groups: [String] { Array(Set(volumes.map(\.deviceGroup))).sorted() }
+    private func diskRow(_ volume: VolumeSnapshot) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(volume.name).readingFont(.body).lineLimit(1).truncationMode(.middle).help(volume.name)
+                Text(sidebarState(volume)).readingFont(.caption).foregroundStyle(.secondary)
+            }
+        } icon: { Image(systemName: bitLocker.isBitLocker(volume) ? (bitLocker.mountURL(for: volume) == nil ? bitLocker.access(for: volume).unmountedIcon : "lock.open") : "externaldrive") }
+        .padding(.vertical, 5).tag(volume.id)
+    }
     private var diskContent: some View {
         // The disk list is the window's main content: keep it visible. macOS 26's
         // reveal animation swaps the sidebar content in abruptly at the end.
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: $selection) {
-                ForEach(groups, id: \.self) { group in
-                    Section(volumes.first { $0.deviceGroup == group }?.deviceName ?? String(localized: "外接设备")) {
-                        ForEach(volumes.filter { $0.deviceGroup == group }) { volume in
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(volume.name).lineLimit(1)
-                                    Text(sidebarState(volume)).font(.caption).foregroundStyle(.secondary)
-                                }
-                            } icon: { Image(systemName: bitLocker.isBitLocker(volume) ? (bitLocker.mountURL(for: volume) == nil ? bitLocker.access(for: volume).unmountedIcon : "lock.open") : "externaldrive") }
-                            .padding(.vertical, 5).tag(volume.id)
+                let list = diskList
+                let groups = Dictionary(grouping: list.primary, by: \.deviceGroup)
+                ForEach(groups.keys.sorted(), id: \.self) { group in
+                    let members = groups[group] ?? []
+                    Section(members.first?.deviceName ?? String(localized: "外接设备")) {
+                        ForEach(members) { volume in diskRow(volume) }
+                    }
+                }
+                if !list.others.isEmpty {
+                    Button {
+                        otherDisksExpanded.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: otherDisksExpanded ? "chevron.down" : "chevron.right")
+                                .frame(width: 12).accessibilityHidden(true)
+                            Text("其他磁盘（\(list.others.count)）")
                         }
+                        .readingFont(.callout, weight: .medium)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(otherDisksExpanded ? Text("已展开") : Text("已折叠"))
+                    if otherDisksExpanded {
+                        ForEach(list.others) { volume in diskRow(volume) }
                     }
                 }
             }
+            .listStyle(.sidebar)
             .navigationTitle("我的磁盘")
             .navigationSplitViewColumnWidth(min: 185, ideal: 215, max: 280)
             .toolbar(removing: .sidebarToggle)
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 8) { BrandMark(); Text("盘屿").font(.callout.weight(.semibold)); Spacer(); SettingsLink { Image(systemName: "gearshape") }.help("设置").accessibilityLabel("设置") }
+                HStack(spacing: 8) { BrandMark(); Text("盘屿").readingFont(.callout, weight: .semibold); Spacer(); SettingsLink { Image(systemName: "gearshape") }.help("设置").accessibilityLabel("设置") }
                     .buttonStyle(.plain).padding()
             }
         } detail: {
@@ -199,8 +230,8 @@ struct MainView: View {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.title3).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("请先把盘屿移到“应用程序”文件夹").font(.headline)
-                        Text("当前正在安装包或临时位置中运行，移到“应用程序”文件夹后才能启用文件系统扩展。").font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                        Text("请先把盘屿移到“应用程序”文件夹").readingFont(.headline)
+                        Text("当前正在安装包或临时位置中运行，移到“应用程序”文件夹后才能启用文件系统扩展。").readingFont(.callout).foregroundStyle(.secondary).lineLimit(3)
                     }
                     Spacer()
                     Button("移到“应用程序”…") { showMoveToApplications = true }.buttonStyle(.borderedProminent)
@@ -212,8 +243,8 @@ struct MainView: View {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.title3).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("还差一步：完成首次设置").font(.headline)
-                        Text(reason).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                        Text("还差一步：完成首次设置").readingFont(.headline)
+                        Text(reason).readingFont(.callout).foregroundStyle(.secondary).lineLimit(3)
                     }
                     Spacer()
                     Button("完成设置…") { showSetup = true }.buttonStyle(.borderedProminent)
@@ -274,11 +305,22 @@ struct MainView: View {
                        // Every disk being written has its own button, not only the one the bar speaks for.
                        restoreReadOnly: ownCycle?.canRecover == true && ownCycle?.requiresRestart == false && ownCycle?.operation?.phase == .writeMounted
                             ? { Task { if let ownCycle { await mountCycle.recover(ownCycle) } } } : nil)
+                } else if discovery.error == nil && diskList.onlyHidden && !otherDisksExpanded {
+                    ContentUnavailableView {
+                        Label("未发现 NTFS 磁盘", systemImage: "externaldrive")
+                    } description: {
+                        Text("已检测到 \(diskList.others.count) 个其他格式的外接磁盘，当前已隐藏。")
+                    } actions: {
+                        Button("查看其他磁盘") {
+                            otherDisksExpanded = true
+                            selection = diskList.others.first?.id
+                        }
+                    }
                 } else {
                     ContentUnavailableView {
-                        Label(discovery.error == nil ? "插入 Windows 格式的磁盘" : "暂时无法读取磁盘", systemImage: "externaldrive.badge.plus")
+                        Label(discovery.error == nil ? "请连接外接磁盘" : "暂时无法读取磁盘", systemImage: "externaldrive.badge.plus")
                     } description: {
-                        Text(discovery.error ?? String(localized: "插入 NTFS 格式的移动硬盘或 U 盘，盘屿会自动检查并开启读写。"))
+                        Text(discovery.error ?? String(localized: "连接移动硬盘或 U 盘后，可在这里查看格式和读写状态。"))
                     }
                 }
             }
@@ -287,9 +329,13 @@ struct MainView: View {
             .safeAreaInset(edge: .bottom) {
                 if let message = bottomMessage {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: barCycle?.lastError == nil && mountCycle.lastError == nil && actions.lastError == nil && autoMount.lastError == nil && manualMount.lastError == nil ? "checkmark.circle" : "exclamationmark.circle")
-                        // English runs longer than Chinese: room for the whole advice, and copyable.
-                        Text(message).lineLimit(7).textSelection(.enabled)
+                        let error = barCycle?.lastError != nil || mountCycle.lastError != nil || actions.lastError != nil
+                            || autoMount.lastError != nil || manualMount.lastError != nil
+                        Image(systemName: error ? "exclamationmark.circle" : "checkmark.circle")
+                        DiskStatusMessage(message: message,
+                                          failure: barCycle?.lastError == barCycle?.operation?.failure?.errorDescription
+                                              ? barCycle?.operation?.failure : nil,
+                                          error: error)
                         Spacer()
                         if barCycle?.operation?.failure == .extensionUnavailable && !mountCycle.isBusy && !mountCycle.needsAttention {
                             Button("打开文件系统扩展设置") { SetupLinks.fileSystemExtensions() }
@@ -317,7 +363,7 @@ struct MainView: View {
                         } else if !mountCycle.needsAttention {
                             Button("关闭", systemImage: "xmark") { actions.clearMessage(); autoMount.clearMessage(); manualMount.clearMessage(); mountCycle.clearMessage() }.labelStyle(.iconOnly).buttonStyle(.plain)
                         }
-                    }.font(.callout).padding(14).background(.bar)
+                    }.readingFont(.callout).padding(14).background(.bar)
                 }
             }
 
@@ -365,7 +411,13 @@ struct MainView: View {
                 showMoveToApplications = true
             }
         }
-        .onDisappear { copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil) }
+        .onDisappear {
+            otherDisksExpanded = false
+            copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil)
+        }
+        .onChange(of: diskList.others.isEmpty) { _, empty in
+            if empty { otherDisksExpanded = false }
+        }
         .sheet(isPresented: $photos.showingPicker, onDismiss: { photos.finishSelection(nil) }) {
             PhotoExportPickerSheet(complete: photos.finishSelection)
         }
@@ -569,7 +621,7 @@ struct MainView: View {
     /// At most MountCycles.maximumSessions disks are read-write at a time. While
     /// every place is taken, name those disks so this one does not look stuck.
     private func writeHolder(for volume: VolumeSnapshot) -> String? {
-        guard !mountCycle.isBusy, !mountCycle.isWritable(volume),
+        guard volume.isNTFS, !mountCycle.isBusy, !mountCycle.isWritable(volume),
               case .full(let disks) = mountCycle.writeRefusal(for: volume) else { return nil }
         let names = disks.map { disk in
             Self.quoted(discovery.volumes.first { $0.identity.mediaRegistryID == disk.registryID }?.name ?? String(localized: "另一块磁盘"))
@@ -583,8 +635,11 @@ struct MainView: View {
                 : bitLocker.isWritable(volume) ? String(localized: "BitLocker · 可读写") : String(localized: "BitLocker · 只读")
         }
         if let foreign = volume.foreignDriver { return "NTFS · " + foreign.status(mountState: volume.mountState) }
-        let state = mountCycle.isWritable(volume) ? String(localized: "可读写") : volume.mountState == .readOnly ? String(localized: "只读") : volume.mountState == .unmounted ? String(localized: "未挂载") : ""
-        return state.isEmpty ? volume.displayFileSystem : volume.displayFileSystem + " · " + state
+        if volume.isNTFS && volume.mountState == .readWrite && !mountCycle.isWritable(volume) {
+            return volume.displayFileSystem
+        }
+        let state = mountCycle.isWritable(volume) ? String(localized: "可读写") : volume.mountState.displayName
+        return volume.displayFileSystem + " · " + state
     }
     private func clearCheckMarker(_ volume: CheckMarkerTarget) async {
         do {
@@ -776,7 +831,7 @@ struct MainView: View {
     /// An empty list keeps the choice, in case the same disk comes back.
     private func selectIfNeeded(_ ids: [VolumeIdentity]) {
         guard let first = ids.first, selection.map({ !ids.contains($0) }) ?? true else { return }
-        selection = first
+        selection = volumes.first { !$0.isSystemManaged }?.id ?? first
     }
 }
 
@@ -830,18 +885,22 @@ struct VolumeDetail: View {
     var checkDisk: (() -> Void)? = nil
     var writeRecoveryMessage: String? = nil
     var restoreReadOnly: (() -> Void)? = nil
+    @State private var refreshedSpace: (request: SpaceRequest, bytes: Int64)?
+    private var spaceRequest: SpaceRequest {
+        SpaceRequest(id: volume.id, url: controlledWrite ? volume.mountURL : nil,
+                     reportedFree: volume.availableBytes, finished: copyJobs.filter { $0.progress.finished }.map(\.id))
+    }
+    private var freeBytes: Int64? {
+        if let refreshedSpace, refreshedSpace.request == spaceRequest { return refreshedSpace.bytes }
+        return volume.availableBytes
+    }
     private var state: String {
         if let foreign = volume.foreignDriver { return foreign.status(mountState: volume.mountState) }
         if backgroundNeedsAttention { return String(localized: "暂时无法写入") }
         if controlledWrite { return testDirectory == nil ? String(localized: "可读写") : String(localized: "可读写（测试目录）") }
         if requiresVerification && !verifyingRecovery { return String(localized: "状态待核验") }
         if busy { return String(localized: "正在处理，请稍候…") }
-        switch volume.mountState {
-        case .readOnly: return String(localized: "只读")
-        case .readWrite: return String(localized: "可读写")
-        case .unmounted: return String(localized: "未挂载")
-        case .unknown: return String(localized: "状态待确认")
-        }
+        return volume.mountState.displayName
     }
     var body: some View {
         ScrollView {
@@ -850,18 +909,18 @@ struct VolumeDetail: View {
                     Image(systemName: "externaldrive.fill").font(.system(size: 52, weight: .light))
                         .symbolRenderingMode(.hierarchical).foregroundStyle(.blue).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(volume.name).font(.title.weight(.semibold)).textSelection(.enabled)
-                        Text("\(volume.displayFileSystem) · \(state)").font(.callout).foregroundStyle(.secondary)
+                        Text(volume.name).readingFont(.title, weight: .semibold).textSelection(.enabled)
+                        Text("\(volume.displayFileSystem) · \(state)").readingFont(.callout).foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { Text("存储空间"); Spacer(); Text(formatBytes(volume.totalBytes)).foregroundStyle(.secondary) }
-                    if let total = volume.totalBytes, let free = volume.availableBytes, total > 0, free >= 0, free <= total {
+                    if let total = volume.totalBytes, let free = freeBytes, total > 0, free >= 0, free <= total {
                         ProgressView(value: Double(total - free), total: Double(total)).accessibilityLabel("已用存储空间")
-                        Text("可用 \(formatBytes(free))").font(.caption).foregroundStyle(.secondary)
-                    } else { Text("挂载后可查看可用空间").font(.caption).foregroundStyle(.secondary) }
+                        Text("可用 \(formatBytes(free))").readingFont(.caption).foregroundStyle(.secondary)
+                    } else { Text("挂载后可查看可用空间").readingFont(.caption).foregroundStyle(.secondary) }
                 }
-                HStack(spacing: 12) {
+                DiskActionsLayout {
                     if let restoreReadOnly {
                         Button("恢复只读", systemImage: "arrow.uturn.backward") { restoreReadOnly() }
                             .disabled(verifyingRecovery)
@@ -892,7 +951,7 @@ struct VolumeDetail: View {
                     }
                 }.controlSize(.large)
                 if controlledWrite {
-                    HStack(spacing: 12) {
+                    DiskActionsLayout {
                         if let copyToDisk {
                             Button("拷贝到这块盘…", systemImage: "doc.on.doc") { copyToDisk(nil) }
                                 .help("由盘屿拷贝：拔线后插回，会核对已拷的部分并从断点接着拷。也可以把文件拖到这里。")
@@ -909,30 +968,30 @@ struct VolumeDetail: View {
                 }
                 if volume.isNTFS, unreadableRecord, !controlledWrite {
                     Label(CheckMarkerRefusal.unreadableMessage, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                        .readingFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
                 }
                 if volume.isNTFS, backgroundNeedsAttention {
                     Label(writeRecoveryMessage ?? String(localized: "磁盘当前无法写入，请按恢复提示处理。"), systemImage: "exclamationmark.circle")
-                        .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                        .readingFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
                 } else if volume.isNTFS, let writeRefusal, !controlledWrite {
-                    Label(writeRefusal, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                    Label(writeRefusal, systemImage: "info.circle").readingFont(.callout).foregroundStyle(.secondary)
                 } else if volume.isNTFS, needsCheck, !controlledWrite, waitingFor == nil {
                     Label("这块盘被标记为需要检查，为保护数据暂时只读。可以点上面的“在 Mac 上检查…”，也可以在 Windows 中检查后安全弹出再插回。", systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 } else if volume.isNTFS, unpluggedFromWindows, !controlledWrite, waitingFor == nil {
                     Label("这块盘的 NTFS 日志未通过安全检查，为保护数据暂时只读。可以点上面的“在 Mac 上恢复…”先做只读检查；若已在 Windows 安全弹出后仍出现，请在设置 → 支持中导出诊断。", systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 } else if volume.isNTFS, let waitingFor {
                     Label(waitingFor.detail, systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 } else if volume.isNTFS {
                     Label(controlledWrite || volume.mountState == .readWrite ? (testDirectory == nil ? String(localized: "可以直接在 Finder 和其他应用中新建、编辑和保存文件。") : String(localized: "本次仅开放测试目录；完成后请恢复只读。")) : (checkingEngine ? String(localized: "正在检查扩展状态…") : (testDirectory == nil ? capability.reason : String(localized: "此测试版仅为当前磁盘开放受限读写。"))), systemImage: "info.circle")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 } else if let foreign = volume.foreignDriver {
                     ForeignDriverSteps(driver: foreign, canEject: volume.mountURL != nil, eject: eject)
-                } else if volume.mountState == .unmounted {
-                    Text("这个卷尚未挂载，可前往“磁盘工具”查看。")
-                        .font(.callout).foregroundStyle(.secondary)
+                } else if let description = volume.systemAccessDescription {
+                    Label(description, systemImage: "info.circle")
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 }
                 if let checkDisk, (volume.isNTFS || volume.isUnrecognizedWindows || volume.foreignDriver != nil) && !controlledWrite {
                     Button("读写不了？检查一下", systemImage: "stethoscope") { checkDisk() }
@@ -944,6 +1003,11 @@ struct VolumeDetail: View {
                                     openCopiedFiles: openCopiedFiles)
                 }
             }.padding(36).frame(maxWidth: 660, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .task(id: spaceRequest) {
+            let request = spaceRequest
+            guard let bytes = await request.read(), !Task.isCancelled else { return }
+            refreshedSpace = (request, bytes)
         }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
@@ -962,7 +1026,7 @@ struct ForeignDriverSteps: View {
     let eject: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("想改用盘屿，按顺序做三步：").font(.callout.weight(.medium))
+            Text("想改用盘屿，按顺序做三步：").readingFont(.callout, weight: .medium)
             if canEject {
                 step(1, Text("推出这块盘")) {
                     Button("推出") { eject() }
@@ -983,9 +1047,9 @@ struct ForeignDriverSteps: View {
 
     private func step<Action: View>(_ number: Int, _ title: Text, @ViewBuilder action: () -> Action) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(verbatim: "\(number)").font(.callout.weight(.semibold)).foregroundStyle(.white)
+            Text(verbatim: "\(number)").readingFont(.callout, weight: .semibold).foregroundStyle(.white)
                 .frame(width: 20, height: 20).background(.orange, in: Circle())
-            title.font(.callout).fixedSize(horizontal: false, vertical: true)
+            title.readingFont(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             action().controlSize(.small)
         }

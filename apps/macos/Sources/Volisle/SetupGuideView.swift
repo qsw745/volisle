@@ -48,11 +48,12 @@ struct SetupStepsView: View {
                 if step != SetupStep.allCases.last { Divider().padding(.leading, 44) }
             }
         }
-        .task {
+        .task(id: progress.isComplete) {
             // Each switch is flipped in System Settings: keep checking while shown,
             // in the guide and in Settings alike.
-            while !Task.isCancelled {
+            while !Task.isCancelled && !progress.isComplete {
                 await helperService.refresh()
+                guard !Task.isCancelled, !progress.isComplete else { return }
                 if !engineStatus.capability.available && !engineStatus.isChecking { await engineStatus.refresh() }
                 try? await Task.sleep(for: .seconds(1.5))
             }
@@ -70,12 +71,12 @@ struct SetupStepsView: View {
             .frame(width: 28, height: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(title(step)).font(.headline).foregroundStyle(done || current ? .primary : .secondary)
+                    Text(title(step)).readingFont(.headline).foregroundStyle(done || current ? .primary : .secondary)
                     Spacer()
-                    if done { Text("已完成").font(.callout).foregroundStyle(.green) }
+                    if done { Text("已完成").readingFont(.callout).foregroundStyle(.green) }
                 }
                 if current {
-                    Text(instructions(step)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(instructions(step)).readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         action(step)
                         if opened == step {
@@ -85,16 +86,16 @@ struct SetupStepsView: View {
                                     failed: step == .backgroundComponent && helperService.state == .failed && !helperService.isBusy)
                                 if status == .waiting {
                                     ProgressView().controlSize(.small)
-                                    Text("正在检查设置…").font(.caption).foregroundStyle(.secondary)
+                                    Text("正在检查设置…").readingFont(.caption).foregroundStyle(.secondary)
                                 } else {
                                     Text("尚未完成，请检查系统设置或重试。")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .readingFont(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
                     if let note = note(step) {
-                        Label(note, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                        Label(note, systemImage: "exclamationmark.circle").readingFont(.caption).foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -189,23 +190,23 @@ struct SetupGuideView: View {
             HStack(spacing: 14) {
                 BrandMark(width: 52)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(progress.isComplete ? "设置完成" : "欢迎使用盘屿").font(.title2.weight(.semibold))
+                    Text(progress.isComplete ? "设置完成" : "欢迎使用盘屿").readingFont(.title2, weight: .semibold)
                     Text(progress.isComplete
                          ? String(localized: "插入 NTFS 移动硬盘或 U 盘，盘屿会自动开启读写，在 Finder 里直接使用就行。")
                          : 3 - progress.doneCount == 1 ? String(localized: "还差最后 1 步。这个开关 macOS 要求你亲自打开，只需设置一次。")
                          : String(localized: "还差 \(3 - progress.doneCount) 步。这几个开关 macOS 要求你亲自打开，只需设置一次。"))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if progress.isComplete {
                 Label("后台组件、文件系统扩展和磁盘读取权限都已就绪。", systemImage: "checkmark.seal.fill")
-                    .font(.callout).foregroundStyle(.green)
+                    .readingFont(.callout).foregroundStyle(.green)
                 HStack { Spacer(); Button("开始使用") { dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
             } else {
                 SetupStepsView(helperService: helperService, engineStatus: engineStatus, refreshRuntime: refreshRuntime)
                     .padding(.horizontal, 16).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                 HStack {
-                    Text("以后也可以在设置 → 首次使用中继续。").font(.caption).foregroundStyle(.secondary)
+                    Text("以后也可以在设置 → 首次使用中继续。").readingFont(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("稍后设置") { dismiss() }.keyboardShortcut(.cancelAction)
                 }

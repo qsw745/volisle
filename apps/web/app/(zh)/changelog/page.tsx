@@ -3,6 +3,11 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.17 · 2026 年 12 月 14 日</h2><ul>
+<li>macOS 未能加载或调用盘屿 NTFS 扩展时，显示对应提示并提供系统设置入口。</li>
+<li>普通 NTFS 读写挂载超时后，盘屿会更早结束等待并核验磁盘状态。</li>
+<li>如果在 Mac 上检查时发现无法读取的 NTFS 文件记录，分区页面会保留备份提示，方便与后续挂载错误区分。</li>
+</ul>
 <h2>0.9.16 · 2026 年 12 月 14 日</h2><ul>
 <li>盘屿会单独识别每个 BitLocker 分区。对于可验证且仅有明文保护器的分区，可以手动选择只读打开。仅支持恢复密钥的分区会提示使用恢复密钥。</li>
 <li>如果 Windows 尚未完成加密或解密，盘屿会提示先在 Windows 确认状态，避免反复尝试解锁或写入。</li>

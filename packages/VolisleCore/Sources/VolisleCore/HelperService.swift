@@ -32,12 +32,14 @@ public enum HelperPackage {
 /// System boundaries are injected together so connection recovery can be exercised
 /// without registering a daemon or touching a disk.
 @MainActor struct HelperServiceEnvironment {
-    var validate: () throws -> Void
+    var validate: @MainActor () async throws -> Void
     var status: () -> SMAppService.Status
     var register: () throws -> Void
     var systemStatus: () async throws -> HelperStatus
     static func live(_ service: SMAppService) -> Self {
-        .init(validate: { try HelperPackage.validate() }, status: { service.status },
+        .init(validate: {
+            try await Task.detached(priority: .userInitiated) { try HelperPackage.validate() }.value
+        }, status: { service.status },
               register: { try service.register() }, systemStatus: { try await HelperRPC.systemStatus() })
     }
 }
@@ -89,7 +91,8 @@ public enum HelperPackage {
         isBusy = true
         defer { finishOperation() }
         do {
-            try environment.validate()
+            try await environment.validate()
+            guard !Task.isCancelled else { return }
             if HelperRegistrationPolicy.needsRegistration(environment.status()) { try environment.register() }
             await updateState()
         } catch {
@@ -105,7 +108,8 @@ public enum HelperPackage {
         isBusy = true
         defer { finishOperation() }
         do {
-            try environment.validate()
+            try await environment.validate()
+            guard !Task.isCancelled else { return }
             // Atomically stop accepting new cycles before unregistering. A
             // status-only check would race another client's start request.
             if service.status == .enabled {
@@ -131,7 +135,7 @@ public enum HelperPackage {
     private func updateState() async {
         defer { hasChecked = true }
         var next: (state: State, access: Bool?, error: String?)
-        do { try environment.validate(); packageVerified = true }
+        do { try await environment.validate(); packageVerified = true }
         catch { packageVerified = false; apply((.unavailable, nil, nil)); return }
         switch environment.status() {
         case .notRegistered, .notFound: next = (.notRegistered, nil, nil)

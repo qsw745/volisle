@@ -100,7 +100,7 @@ struct WindowsLogRecoveryView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = max(0, Int(context.date.timeIntervalSince(started)))
                     LabeledContent("已用时", value: String(format: "%02d:%02d", elapsed / 60, elapsed % 60))
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .readingFont(.caption).foregroundStyle(.secondary).monospacedDigit()
                         .fixedSize().padding(.bottom, 16)
                 }
             }
@@ -168,7 +168,7 @@ struct WindowsLogRecoveryView: View {
                             Text("标记为已用但没有文件使用：\(ByteCountFormatter.string(fromByteCount: found.heldBytes, countStyle: .file))")
                         }
                     }
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    .readingFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } header: {
@@ -177,7 +177,7 @@ struct WindowsLogRecoveryView: View {
             if found.fitsUnplug {
                 Section {
                     Text("恢复会重新核对磁盘，并检查全部文件记录。文件较多或硬盘较慢时可能需要较长时间；开始恢复后暂时不能取消，请预留时间并保持连接。")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .readingFont(.callout).foregroundStyle(.secondary)
                 }
                 Section {
                     Picker("这块盘是怎么从 Windows 上拿下来的？", selection: $answer) {
@@ -203,7 +203,7 @@ struct WindowsLogRecoveryView: View {
                         }
                         bullet(String(localized: "Linux 上的 NTFS-3G 遇到这种盘默认也是这样处理。下次接到 Windows 时，建议在“属性 → 工具 → 检查”中检查一次。"))
                     }
-                    .font(.callout).foregroundStyle(.secondary)
+                    .readingFont(.callout).foregroundStyle(.secondary)
                     Toggle("我知道 Windows 最后没写完的改动会被放弃", isOn: $acceptedLoss)
                 } header: {
                     Text("放弃 Windows 没写完的改动")
@@ -233,10 +233,10 @@ struct WindowsLogRecoveryView: View {
                 ("xmark.octagon.fill", .red, Text("需要接回 Windows 处理"), found.refusal?.errorDescription ?? "")
             }
         return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.title2).foregroundStyle(tint).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: icon).readingFont(.title2).foregroundStyle(tint).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                title.font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                title.readingFont(.headline)
+                Text(detail).readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 4)
@@ -264,7 +264,7 @@ struct WindowsLogRecoveryView: View {
                 .accessibilityLabel(ok ? String(localized: "符合") : String(localized: "不符合"))
             VStack(alignment: .leading, spacing: 3) {
                 title
-                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let detail { Text(detail).readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
     }

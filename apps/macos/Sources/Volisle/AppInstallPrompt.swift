@@ -48,17 +48,17 @@ struct MoveToApplicationsView: View {
             HStack(spacing: 14) {
                 BrandMark(width: 52)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title(for: current.plan)).font(.title2.weight(.semibold))
-                    Text(summary(for: current.plan)).font(.callout).foregroundStyle(.secondary)
+                    Text(title(for: current.plan)).readingFont(.title2, weight: .semibold)
+                    Text(summary(for: current.plan)).readingFont(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 Label("为什么需要移到“应用程序”文件夹？", systemImage: "folder.badge.gearshape")
-                    .font(.headline)
+                    .readingFont(.headline)
                 Text(detailNote(for: current.plan))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .readingFont(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
@@ -68,7 +68,7 @@ struct MoveToApplicationsView: View {
             if let errorMessage {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(errorMessage, systemImage: "exclamationmark.circle")
-                        .font(.callout).foregroundStyle(.orange)
+                        .readingFont(.callout).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("打开“应用程序”文件夹手动拖入") { revealForManualMove() }
                 }
@@ -77,9 +77,9 @@ struct MoveToApplicationsView: View {
             HStack(spacing: 10) {
                 if isWorking {
                     ProgressView().controlSize(.small)
-                    Text("正在移到“应用程序”…").font(.caption).foregroundStyle(.secondary)
+                    Text("正在移到“应用程序”…").readingFont(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(footerHint).font(.caption).foregroundStyle(.secondary)
+                    Text(footerHint).readingFont(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()

@@ -175,13 +175,16 @@ struct CopyTransferRateTests {
         copier.send(.init(copiedBytes: 8_000, transferredBytes: 8_000, current: "second", checking: true, checkedBytes: 64_000))
         try await wait { queue.jobs.first?.status.checking == true }
         #expect(queue.jobs.first?.transferBytesPerSecond() == nil)
+        let revision = queue.schedulingRevision
         copier.send(.init(copiedBytes: 8_000, transferredBytes: 8_000, current: "second"))
         try await wait { queue.jobs.first?.status.checking == false }
         #expect(queue.jobs.first?.transferBytesPerSecond() == nil)
         copier.send(.init(copiedBytes: 16_000, transferredBytes: 16_000, current: "third"))
         try await wait { queue.jobs.first?.status.current == "third" }
         #expect((queue.jobs.first?.transferBytesPerSecond() ?? 0) > 0)
+        #expect(queue.schedulingRevision == revision)
         await queue.pause(plan.id)
+        #expect(queue.schedulingRevision > revision)
         #expect(queue.jobs.first?.running == false)
         #expect(queue.jobs.first?.transferBytesPerSecond() == nil)
     }

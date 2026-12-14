@@ -29,17 +29,17 @@ struct SheetScaffold<Content: View, Buttons: View>: View {
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 14) {
                 SheetIcon(systemImage: systemImage, tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
-                    title.font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    title.readingFont(.title2, weight: .semibold).fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
-                        subtitle.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        subtitle.readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20).padding(.top, 22)
-            content
+            content.readingFont(.body)
             Divider()
-            HStack(spacing: 8) { buttons }
+            HStack(spacing: 8) { buttons }.readingFont(.body)
                 .padding(.horizontal, 20).padding(.vertical, 14)
         }
     }
@@ -73,9 +73,9 @@ struct SheetPlaceholder: View {
             } else {
                 ProgressView().padding(.bottom, 4)
             }
-            title.font(.headline)
+            title.readingFont(.headline)
             if let message {
-                message.font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                message.readingFont(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -92,13 +92,13 @@ extension View {
 
     /// Notes under a form section, aligned with the rows rather than centered.
     func sectionNote() -> some View {
-        font(.callout).fixedSize(horizontal: false, vertical: true)
+        readingFont(.callout).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
     }
 
     /// A message that stays in view between the content and the buttons.
     func sheetStatus() -> some View {
-        font(.callout).fixedSize(horizontal: false, vertical: true)
+        readingFont(.callout).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.bottom, 14)
     }

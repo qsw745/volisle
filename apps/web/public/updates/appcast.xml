@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.16</title><pubDate>Mon, 14 Dec 2026 05:30:17 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.16
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.17</title><pubDate>Mon, 14 Dec 2026 08:10:59 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.17
 
-· 盘屿会单独识别每个 BitLocker 分区。对于可验证且仅有明文保护器的分区，可以手动选择只读打开。仅支持恢复密钥的分区会提示使用恢复密钥。
-· 如果 Windows 尚未完成加密或解密，盘屿会提示先在 Windows 确认状态，避免反复尝试解锁或写入。
-· 改进挂载失败时的提示和诊断记录，帮助区分只读检查和挂载阶段的错误。
+· macOS 未能加载或调用盘屿 NTFS 扩展时，显示对应提示并提供系统设置入口。
+· 普通 NTFS 读写挂载超时后，盘屿会更早结束等待并核验磁盘状态。
+· 如果在 Mac 上检查时发现无法读取的 NTFS 文件记录，分区页面会保留备份提示，方便与后续挂载错误区分。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.16-100-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.16
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.17-101-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.17
 
-· Volisle checks each BitLocker partition separately. Eligible volumes with a verified clear protector alone can be opened read-only on request. Recovery-only volumes prompt for a recovery key.
-· If encryption or decryption is incomplete, Volisle asks you to check the volume in Windows before proceeding.
-· Improved error messages and diagnostics distinguish preflight failures from mount failures.
+· If macOS cannot load or contact Volisle NTFS, you can now go straight to extension settings.
+· Volisle now detects stalled NTFS write mounts sooner and verifies the drive state afterward.
+· When a Mac check finds an unreadable NTFS file record, a backup reminder stays visible on that partition even after a later mount error.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.16-100-source.tar.gz</description><sparkle:version>100</sparkle:version><sparkle:shortVersionString>0.9.16</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.16-100-universal.zip" length="11641502" type="application/octet-stream" sparkle:edSignature="tIx1nhZWx5vxHr+Zs6l+rW+u0A9t3mUdz9Bvk3w/5zD8jz314XyKYsmhU6czVm6v0YGztAX6FPXM9TZ5vO43DQ==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: mPE2AUgigLw6ibtqohs29hcyXA3WafF4BtCv4FTFthBIf4XmNtpINYFHrTQSOe668U6ysc+lxCb3Bb7j49xcCQ==
-length: 2174
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.17-101-source.tar.gz</description><sparkle:version>101</sparkle:version><sparkle:shortVersionString>0.9.17</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.17-101-universal.zip" length="11710047" type="application/octet-stream" sparkle:edSignature="LSfnEe0AGO3Rw2WtxuIkXxTYTMf5hnepgDDIoqzahK9LSca6iV6TirMf3UEaaHQIUUNzMy5kwsU0FEWCJeXyDw==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: ueSc89YNhHnzFSiQ2gBUMGUAYJ+kugueXeiSACK4MrrpRPNohzGlCuVF6M1gPVmhjkJfq9WkJ9GUmYv/4jeYAw==
+length: 2013
 -->

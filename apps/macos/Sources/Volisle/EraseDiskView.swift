@@ -60,7 +60,7 @@ struct EraseDiskView: View {
         } buttons: {
             if eraser.isWorking {
                 ProgressView().controlSize(.small)
-                Text("正在抹掉，请勿拔出磁盘…").font(.callout).foregroundStyle(.secondary)
+                Text("正在抹掉，请勿拔出磁盘…").readingFont(.callout).foregroundStyle(.secondary)
             } else {
                 Button("刷新") { Task { await reload() } }.disabled(loading)
             }

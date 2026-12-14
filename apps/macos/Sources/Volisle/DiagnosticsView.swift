@@ -31,13 +31,13 @@ struct DiagnosticsView: View {
                 Group {
                     if let report {
                         ScrollView {
-                            Text(report.text).font(.system(.callout, design: .monospaced))
+                            Text(report.text).readingFont(.log)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(14)
                         }
                     } else {
                         VStack(spacing: 10) {
                             ProgressView()
-                            Text("正在读取最近的运行记录…").font(.callout).foregroundStyle(.secondary)
+                            Text("正在读取最近的运行记录…").readingFont(.callout).foregroundStyle(.secondary)
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -45,7 +45,7 @@ struct DiagnosticsView: View {
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
                 Label("不含卷名、路径、UUID 或文件内容", systemImage: "lock.fill")
-                    .font(.caption).foregroundStyle(.secondary).padding(.leading, 2)
+                    .readingFont(.caption).foregroundStyle(.secondary).padding(.leading, 2)
             }
             .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 14)
         } buttons: {

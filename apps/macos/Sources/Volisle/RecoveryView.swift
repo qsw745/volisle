@@ -67,7 +67,7 @@ struct RecoveryView: View {
     /// A list, not custom rows: Tab reaches it and the arrow keys change the choice.
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("待恢复的文件").font(.headline)
+            Text("待恢复的文件").readingFont(.headline)
             List(records, selection: $selectedRecord) { row($0) }
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
                 .frame(height: CGFloat(min(records.count, 4)) * 46 + 8)
@@ -102,7 +102,7 @@ struct RecoveryView: View {
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
-                Text("原文件及记录仍保留；导出不会修复磁盘或启用写入。").font(.caption).foregroundStyle(.secondary)
+                Text("原文件及记录仍保留；导出不会修复磁盘或启用写入。").readingFont(.caption).foregroundStyle(.secondary)
             }
             .sheetStatus()
         } else if !records.isEmpty, let sourceNote {
@@ -121,7 +121,7 @@ struct RecoveryView: View {
                 .frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.filename).lineLimit(1).truncationMode(.middle)
-                Text(detail(item)).font(.caption).foregroundStyle(.secondary)
+                Text(detail(item)).readingFont(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 3)

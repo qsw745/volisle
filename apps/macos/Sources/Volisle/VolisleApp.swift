@@ -5,6 +5,8 @@ import VolisleCore
 struct VolisleApp: App {
     @NSApplicationDelegateAdaptor(UpdateAppDelegate.self) private var appDelegate
     @State private var updates: AppUpdates
+    @State private var selection: VolumeIdentity?
+    @State private var bitLocker = BitLockerController()
     @State private var discovery: DiskDiscovery
     @State private var actions: DiskActions
     @State private var autoMount: AutoMountController
@@ -15,6 +17,9 @@ struct VolisleApp: App {
     @State private var helperService: HelperServiceController
     @State private var copies: CopyQueue
     init() {
+        if let domain = Bundle.main.bundleIdentifier {
+            DiskListPreference.initialize(in: .standard, domain: domain)
+        }
         _ = AppLanguage.atLaunch  // the language this run started with, before Settings can change it
         let discovery = DiskDiscovery()
         let actions = DiskActions(backend: SystemDiskActions(discovery: discovery))
@@ -109,13 +114,15 @@ struct VolisleApp: App {
         // One main window: the menu bar's "Open Volisle" brings it back instead of adding another.
         Window("盘屿", id: "main") {
             MainView(discovery: discovery, engineStatus: engineStatus, actions: actions, autoMount: autoMount, manualMount: manualMount, mountCycle: mountCycle, helperService: helperService,
-                     copies: copies, refreshRuntime: { await runtime.refresh() })
+                     copies: copies, bitLocker: bitLocker, refreshRuntime: { await runtime.refresh() }, selection: $selection)
+                .interfaceStyle()
                 .frame(minWidth: 700, minHeight: 430)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
                 .task { appDelegate.updates = updates; await updates.start(); runtime.start() }
         }
         .defaultSize(width: 840, height: 540)
         .commands {
+            ReadingCommands()
             CommandGroup(replacing: .appTermination) {
                 Button("退出盘屿") { UpdateAppDelegate.closeSheetsAndTerminate() }.keyboardShortcut("q")
             }
@@ -133,11 +140,13 @@ struct VolisleApp: App {
         } }
         Settings {
             SettingsView(discovery: discovery, engineStatus: engineStatus, autoMount: autoMount,
-                         helperService: helperService, mountCycle: mountCycle, updates: updates, refreshRuntime: { await runtime.refresh() }).frame(width: 470, height: 500)
+                         helperService: helperService, mountCycle: mountCycle, updates: updates, refreshRuntime: { await runtime.refresh() })
+                .interfaceStyle()
+                .frame(minWidth: 710, idealWidth: 760, minHeight: 460, idealHeight: 540)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         }
         MenuBarExtra(isInserted: $showMenuBarIcon) {
-            DiskMenu(mountCycle: mountCycle, discovery: discovery, actions: actions)
+            DiskMenu(mountCycle: mountCycle, discovery: discovery, actions: actions, bitLocker: bitLocker, selection: $selection)
         } label: {
             Image(nsImage: Brand.menuBarImage).accessibilityLabel("盘屿")
         }
@@ -145,34 +154,33 @@ struct VolisleApp: App {
 }
 
 struct DiskMenu: View {
+    @AppStorage(DiskListPreference.key) private var showOtherFileSystems = true
     var mountCycle: MountCycles
     var discovery: DiskDiscovery
     var actions: DiskActions
+    var bitLocker: BitLockerController
+    @Binding var selection: VolumeIdentity?
     @Environment(\.openWindow) private var openWindow
     @State private var error: String?
     var body: some View {
         Text("盘屿")
-        let volumes = discovery.volumes.filter { $0.isNTFS || $0.foreignDriver != nil }
-        if volumes.isEmpty { Text("未连接 NTFS 磁盘") }
-        ForEach(volumes) { volume in
-            Menu(volume.name) {
-                if let foreign = volume.foreignDriver { Text(foreign.status(mountState: volume.mountState)) }
-                Button("打开 Finder") {
-                    Task {
-                        error = nil
-                        do {
-                            if mountCycle.isWritable(volume) { NSWorkspace.shared.open(try await mountCycle.verifiedWritableURL(for: volume)) }
-                            else { try FinderService.open(volume, discovery: discovery) }
-                        } catch { self.error = error.localizedDescription }
-                    }
+        let volumes = discovery.listedVolumes(bitLocker: bitLocker)
+        let list = DiskListPresentation(volumes, showOthers: showOtherFileSystems)
+        if volumes.isEmpty { Text("未连接外接磁盘") }
+        ForEach(list.primary) { volume in
+            if bitLocker.isBitLocker(volume) {
+                Button("BitLocker · \(volume.name)") {
+                    selection = volume.id
+                    openWindow(id: "main")
+                    NSApplication.shared.activate(ignoringOtherApps: true)
                 }
-                // Reading a disk that waits for another one's read-write session is fine:
-                // only this disk's own action blocks it, not the shared barrier.
-                .disabled(!mountCycle.isWritable(volume) && (volume.mountURL == nil || actions.activeDevices.contains(volume.deviceGroup)))
-                if mountCycle.isWritable(volume) {
-                    Button("恢复只读") { Task { await mountCycle.recover(volume) } }.disabled(mountCycle.isBusy)
-                }
-                Button("推出") { confirmEject(volume) }.disabled(!mountCycle.isWritable(volume) && mountCycle.blocksActions(on: volume))
+            } else {
+                volumeMenu(volume)
+            }
+        }
+        if !list.others.isEmpty {
+            Menu("其他磁盘（\(list.others.count)）") {
+                ForEach(list.others) { volume in volumeMenu(volume) }
             }
         }
         if mountCycle.needsAttention {
@@ -184,6 +192,31 @@ struct DiskMenu: View {
         Button("打开盘屿") { openWindow(id: "main"); NSApplication.shared.activate(ignoringOtherApps: true) }
         SettingsLink { Text("设置…") }
         Button("退出盘屿") { UpdateAppDelegate.closeSheetsAndTerminate() }.keyboardShortcut("q")
+    }
+    private func volumeMenu(_ volume: VolumeSnapshot) -> some View {
+        Menu(volume.name) {
+            if volume.isSystemManaged {
+                Text(volume.displayFileSystem + " · " + volume.mountState.displayName)
+                if let description = volume.systemAccessDescription { Text(description) }
+            }
+            if let foreign = volume.foreignDriver { Text(foreign.status(mountState: volume.mountState)) }
+            Button("打开 Finder") {
+                Task {
+                    error = nil
+                    do {
+                        if mountCycle.isWritable(volume) { NSWorkspace.shared.open(try await mountCycle.verifiedWritableURL(for: volume)) }
+                        else { try FinderService.open(volume, discovery: discovery) }
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+            // Reading a disk that waits for another one's read-write session is fine:
+            // only this disk's own action blocks it, not the shared barrier.
+            .disabled(!mountCycle.isWritable(volume) && (volume.mountURL == nil || actions.activeDevices.contains(volume.deviceGroup)))
+            if mountCycle.isWritable(volume) {
+                Button("恢复只读") { Task { await mountCycle.recover(volume) } }.disabled(mountCycle.isBusy)
+            }
+            Button("推出") { confirmEject(volume) }.disabled(!mountCycle.isWritable(volume) && mountCycle.blocksActions(on: volume))
+        }
     }
     private func confirmEject(_ volume: VolumeSnapshot) {
         // Like Finder: a single-volume device ejects directly.
@@ -203,7 +236,8 @@ struct DiskMenu: View {
             do {
                 // Unlocked BitLocker partitions on the same disk are unknown to Disk Arbitration: lock them first.
                 if let disk = volume.bsdName.firstMatch(of: /^disk\d+/) { try UpdateMaintenance.lockBitLockerVolumes(onDisk: String(disk.output)) }
-                try await mountCycle.prepareForEject(volume); await actions.perform(.ejectDevice, on: volume.identity)
+                let writing = discovery.volumes.first { $0.deviceGroup == volume.deviceGroup && mountCycle.session(for: $0)?.disk != nil }
+                try await mountCycle.prepareForEject(writing ?? volume); await actions.perform(.ejectDevice, on: volume.identity)
             }
             catch {
                 self.error = error.localizedDescription

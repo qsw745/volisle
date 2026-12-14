@@ -69,16 +69,16 @@ struct BitLockerDetail: View {
                         .symbolRenderingMode(.hierarchical).foregroundStyle(mountURL == nil ? .orange : .blue)
                         .frame(width: 58).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(title).font(.title.weight(.semibold)).textSelection(.enabled)
-                        Text(state).font(.callout).foregroundStyle(.secondary)
+                        Text(title).readingFont(.title, weight: .semibold).textSelection(.enabled)
+                        Text(state).readingFont(.callout).foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { Text("存储空间"); Spacer(); Text(bytes(space?.total ?? volume.totalBytes)).foregroundStyle(.secondary) }
                     if let space {
                         ProgressView(value: Double(space.total - space.free), total: Double(space.total)).accessibilityLabel("已用存储空间")
-                        Text("可用 \(bytes(space.free))").font(.caption).foregroundStyle(.secondary)
-                    } else if access == .credentials || access == .recoveryOnly { Text("解锁后可查看可用空间").font(.caption).foregroundStyle(.secondary) }
+                        Text("可用 \(bytes(space.free))").readingFont(.caption).foregroundStyle(.secondary)
+                    } else if access == .credentials || access == .recoveryOnly { Text("解锁后可查看可用空间").readingFont(.caption).foregroundStyle(.secondary) }
                 }
                 if let mountURL { unlocked(mountURL) }
                 else if access == .credentials || access == .recoveryOnly { locked }
@@ -121,39 +121,47 @@ struct BitLockerDetail: View {
                     Text("恢复密钥").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
             }
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 Group {
                     if recovery {
                         SecureField("恢复密钥", text: $secret, prompt: Text("000000-000000-000000-000000-000000-000000-000000-000000"))
-                            .font(.body.monospacedDigit())
+                            .readingFont(.body).monospacedDigit()
                     } else {
                         SecureField("密码", text: $secret, prompt: Text("BitLocker 密码"))
                     }
                 }
                 .textFieldStyle(.roundedBorder).focused($fieldFocused).disabled(working)
                 .onSubmit { unlock() }
-                Button("解锁", systemImage: "lock.open") { unlock() }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(working || secret.isEmpty)
-                Button("推出", systemImage: "eject") { eject() }.keyboardShortcut("e").disabled(working)
-                if working { ProgressView().controlSize(.small).accessibilityLabel("正在解锁") }
+                DiskActionsLayout {
+                    Button("解锁", systemImage: "lock.open") { unlock() }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(working || secret.isEmpty)
+                    Button("推出", systemImage: "eject") { eject() }.keyboardShortcut("e").disabled(working)
+                    if working { ProgressView().controlSize(.small).accessibilityLabel("正在解锁") }
+                }
             }.controlSize(.large)
             if let error {
-                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
-                    .lineLimit(4)
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).readingFont(.callout)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .contextMenu {
+                        Button("复制") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(error, forType: .string)
+                        }
+                    }
             }
             Label(recovery
                   ? String(localized: "恢复密钥是 48 位数字，保存在你的 Microsoft 账户（aka.ms/myrecoverykey）、打印件或当初保存的文件里。")
                   : String(localized: "解锁后可以在 Finder 中读写文件。密码只用于这次解锁，不会保存。"),
                   systemImage: "info.circle")
-                .font(.callout).foregroundStyle(.secondary).lineLimit(4)
+                .readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
         .onAppear { fieldFocused = true }
     }
 
     private func unlocked(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
+            DiskActionsLayout {
                 Button("打开 Finder", systemImage: "folder") { NSWorkspace.shared.open(url) }
                     .keyboardShortcut("o").buttonStyle(.borderedProminent)
                 // Only this partition: another partition on the same disk may be in use.
@@ -165,12 +173,18 @@ struct BitLockerDetail: View {
                 if working { ProgressView().controlSize(.small).accessibilityLabel("正在锁定") }
             }.controlSize(.large)
             if let error {
-                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
-                    .lineLimit(4)
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).readingFont(.callout)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .contextMenu {
+                        Button("复制") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(error, forType: .string)
+                        }
+                    }
             }
             Label(writable ? String(localized: "已解锁，可读写：可以在 Finder 中拷贝、修改和删除文件。拔线前请先点“锁定”或在 Finder 中推出。锁定后需要再次输入密码。")
                            : readOnlyNote, systemImage: "info.circle")
-                .font(.callout).foregroundStyle(.secondary).lineLimit(5)
+                .readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
     }
 

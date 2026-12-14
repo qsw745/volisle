@@ -101,7 +101,7 @@ import VolisleCore
             _ = cycle.slots.map(\.operation); _ = engine.capability
             _ = helper.state; _ = helper.fullDiskAccess; _ = updates.blocking
             _ = automatic.preferences.automaticChoice; _ = automatic.preferences.enabled
-            _ = copies.jobs
+            _ = copies.schedulingRevision
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeAndReconcile() }
         }

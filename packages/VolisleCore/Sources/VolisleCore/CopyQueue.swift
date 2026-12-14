@@ -35,6 +35,16 @@ extension ResumableCopier: CopyQueueCopier {}
             return transferRate.bytesPerSecond(at: uptime)
         }
 
+        /// UI estimate only. The measured rate excludes bytes reused during a recheck.
+        public func estimatedSecondsRemaining(rate: Double) -> Int? {
+            guard running, !isPausing, !isCancelling, !status.checking, !progress.finished,
+                  rate.isFinite, rate > 0, status.transferredBytes > 0 else { return nil }
+            let remaining = plan.totalBytes - copiedBytes
+            let seconds = (Double(remaining) / rate).rounded(.up)
+            guard seconds > 0, seconds <= 7 * 24 * 3600 else { return nil }
+            return Int(seconds)
+        }
+
         /// Logical bytes compared per second, not the sum of reads from the two files.
         public func comparisonBytesPerSecond(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Double? {
             guard running, status.checking else { return nil }
@@ -79,11 +89,11 @@ extension ResumableCopier: CopyQueueCopier {}
         /// Until rechecked, that saved count is a display estimate only.
         public var copiedBytes: Int64 {
             if progress.finished { return plan.totalBytes }
-            let completed = plan.items[..<min(progress.next, plan.items.count)].reduce(Int64(0)) { $0 + $1.size }
-            let observed = progress.observedBytes ?? completed
-            let bytes = running
-                ? (status.checking || status.current == nil ? max(observed, status.copiedBytes) : status.copiedBytes)
-                : observed
+            if running && !status.checking && status.current != nil {
+                return min(max(0, status.copiedBytes), plan.totalBytes)
+            }
+            let observed = progress.observedBytes ?? plan.items[..<min(progress.next, plan.items.count)].reduce(Int64(0)) { $0 + $1.size }
+            let bytes = running ? max(observed, status.copiedBytes) : observed
             return min(max(0, bytes), plan.totalBytes)
         }
         public var fraction: Double {
@@ -98,6 +108,9 @@ extension ResumableCopier: CopyQueueCopier {}
         public init(root: URL, session: UUID) { self.root = root; self.session = session }
     }
     public private(set) var jobs: [Job] = []
+    /// Background reconciliation needs job lifecycle changes, never live byte counters.
+    public private(set) var schedulingRevision: UInt64 = 0
+    static let copyActivityOptions: ProcessInfo.ActivityOptions = .userInitiatedAllowingIdleSystemSleep
     /// After a finished copy, this long with the disk writable and its files are safe on the disk.
     /// Only for an extension that does not report it (the journal keeps about 20 s, after a checkpoint).
     static let confirmAfter: TimeInterval = 60
@@ -207,6 +220,7 @@ extension ResumableCopier: CopyQueueCopier {}
             return job
         }
         cleanups = store.loadCleanups()
+        schedulingRevision &+= 1
     }
 
     /// Works out what to copy into `root` (the disk's writable mount) without starting it:
@@ -238,6 +252,7 @@ extension ResumableCopier: CopyQueueCopier {}
             do { try store.save(CopyProgress(), for: plan.id) } catch { store.remove(plan.id); throw error }
         }.value
         jobs.append(Job(plan: plan, progress: CopyProgress()))
+        schedulingRevision &+= 1
         await advance()
     }
 
@@ -301,6 +316,7 @@ extension ResumableCopier: CopyQueueCopier {}
         }
         store.remove(id)
         jobs.removeAll { $0.id == id }
+        schedulingRevision &+= 1
         notBefore[id] = nil; failures[id] = nil
         cancelling.remove(id)
         await advance()
@@ -311,6 +327,7 @@ extension ResumableCopier: CopyQueueCopier {}
     public func dismiss(_ id: UUID) {
         guard let job = jobs.first(where: { $0.id == id }), job.progress.finished, job.confirmed else { return }
         jobs.removeAll { $0.id == id }
+        schedulingRevision &+= 1
     }
 
     /// Volisle is about to end a write session (eject, restore read-only, an
@@ -529,21 +546,22 @@ extension ResumableCopier: CopyQueueCopier {}
         progress.started = true; progress.pause = nil; progress.problem = nil; progress.pausedAt = nil
         store.trySave(progress, for: job.id)
         update(job.id) { $0.progress = progress; $0.resetTransferRate(); $0.running = true }
-        // A long copy should not slow down with the window closed or let the Mac
-        // sleep idly halfway: sleep and unplugging are what interrupts copies.
+        // Keep user-initiated priority. CopySleepGuard alone owns idle sleep,
+        // so its live preference works even with several concurrent jobs.
         if activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+            activity = ProcessInfo.processInfo.beginActivity(options: Self.copyActivityOptions,
                                                               reason: String(localized: "正在拷贝到磁盘"))
         }
         let id = job.id, token = UUID(), store = store, initial = progress, probe = durability, root = disk.root
         Self.log.notice("拷贝开始：\(job.plan.items.count, privacy: .public) 项，续传=\(resuming, privacy: .public)")
+        let display = CopyDisplayRelay { [weak self] sample in
+            self?.live(id, token: token) { $0.recordTransfer(sample.status, at: sample.time) }
+        }
         let task = Task { [weak self] in
             // Blocking file calls belong on a thread of their own, not the shared pool.
             let (result, reached, mark): (Result<CopyProgress, any Error>, CopyProgress, WriteDurability?) = await withCheckedContinuation { continuation in
                 Thread.detachNewThread {
                     var lastSave = Date.distantPast
-                    var lastShown = Date.distantPast
-                    var shown: ResumableCopier.Status?
                     var reached = initial
                     var unsaved = false
                     func persist() { lastSave = Date(); unsaved = false; store.trySave(reached, for: id) }
@@ -559,14 +577,7 @@ extension ResumableCopier: CopyQueueCopier {}
                             }
                             // The files before a large one are recorded while it is copied.
                             if unsaved && Date().timeIntervalSince(lastSave) >= 0.5 { persist() }
-                            let phaseChanged = shown?.checking != status.checking || shown?.current != status.current
-                                || (status.checking && (shown?.checkingWholeFile != status.checkingWholeFile
-                                    || shown?.bytesToCheck != status.bytesToCheck))
-                            let checkedAll = status.checking && status.checkedBytes == status.bytesToCheck
-                            guard phaseChanged || checkedAll || Date().timeIntervalSince(lastShown) >= 0.25 else { return }
-                            lastShown = Date(); shown = status
-                            let uptime = ProcessInfo.processInfo.systemUptime
-                            Task { @MainActor in self?.live(id, token: token) { $0.recordTransfer(status, at: uptime) } }
+                            display.submit(status)
                         })
                     }
                     // Its writes leave the system's cache for the disk, then the disk says how far its journal is.
@@ -783,6 +794,7 @@ extension ResumableCopier: CopyQueueCopier {}
     private func update(_ id: UUID, _ change: (inout Job) -> Void) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         change(&jobs[index])
+        schedulingRevision &+= 1
         if !jobs[index].running && !jobs[index].confirmed { store.trySave(jobs[index].progress, for: id) }
     }
 }

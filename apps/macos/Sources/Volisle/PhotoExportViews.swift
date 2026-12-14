@@ -7,9 +7,9 @@ struct PhotoExportPickerSheet: View {
     let complete: (Result<[String], any Error>?) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("选择要导出的照片和视频").font(.title2.weight(.semibold))
+            Text("选择要导出的照片和视频").readingFont(.title2, weight: .semibold)
             Text("导出未修改的原片。实况照片的图片和配套视频会一起保存；相册中的后期编辑不包含在原片中。")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             PhotoLibraryPicker(complete: complete).frame(minHeight: 380)
         }.padding(20).frame(width: 660, height: 520)
     }
@@ -53,15 +53,15 @@ struct PhotoExportPreparationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("正在准备 \(assetCount) 个项目的原片").font(.headline)
+                Text("正在准备 \(assetCount) 个项目的原片").readingFont(.headline)
                 Spacer()
                 Button("取消准备", action: cancel).controlSize(.small)
             }
             ProgressView(value: fraction).accessibilityLabel("原片准备进度")
             Text("已取得 \(completedResources) / \(resourceCount) 份原片资源")
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .readingFont(.caption).foregroundStyle(.secondary).monospacedDigit()
             Text("iCloud 中的原片会先下载到 Mac。原片暂存需要可用空间，磁盘写入确认完成后会自动清理。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .readingFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

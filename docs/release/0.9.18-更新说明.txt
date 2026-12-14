@@ -1,0 +1,12 @@
+盘屿 0.9.18 · Volisle 0.9.18
+
+· 在“设置 → 外观”里选择字体和字重，字号可从 12 到 20 磅逐磅调整。默认使用苹方、16 磅、适中字重，按 ⌘0 可恢复默认字号。
+· 侧栏和菜单栏可显示 exFAT、FAT32、APFS 等外接磁盘。新安装默认显示，升级用户可展开“其他磁盘”查看，或在“设置 → 通用”中开启常显。
+· 拷贝大量小文件时减少界面刷新。速度稳定后显示预计剩余时间，拷贝完成后刷新可用空间。
+· 修复关闭拷贝防休眠后 Mac 仍可能无法自动睡眠的问题。
+· 设置分为七类，减少重复的后台检查。磁盘操作会显示当前步骤，遇到错误时可查看和复制详情。
+· Choose a font and weight in Settings → Appearance. Adjust text from 12 to 20 pt in one-point steps. The default is PingFang SC Medium at 16 pt. Press ⌘0 to reset the size.
+· The sidebar and menu bar can show external exFAT, FAT32 and APFS volumes. New installations show them by default. After upgrading, expand Other Disks or turn them on in Settings → General.
+· Copying many small files now requires fewer interface updates. Volisle estimates time remaining when a transfer rate is available and refreshes free space after copying.
+· Fixed an issue that could prevent your Mac from sleeping when the keep-awake option was off.
+· Settings are organized into seven categories with fewer repeated background checks. Disk operations show their current step, and you can view and copy error details.

@@ -2,7 +2,7 @@ import Foundation
 import IOKit.pwr_mgt
 
 /// While Volisle copies onto a disk, the Mac does not go to sleep for being
-/// idle (Settings → General, on by default). Closing the lid or choosing Sleep
+/// idle (Settings → Copy, on by default). Closing the lid or choosing Sleep
 /// still sleeps: the copy pauses and continues once the disk is writable again.
 /// The display still turns off as the system settings say.
 @MainActor final class CopySleepGuard {

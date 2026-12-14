@@ -119,7 +119,7 @@ struct StaleEntryRepairView: View {
                             if found.reusedRecords > 0 { Text("其中 \(found.reusedRecords) 条指向的记录已被别的文件使用") }
                             if let detail = found.detail { Text("检查：\(detail)") }
                         }
-                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        .readingFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } header: {
@@ -133,7 +133,7 @@ struct StaleEntryRepairView: View {
                         bullet(String(localized: "盘屿只删除上面这些已经打不开的条目，不做别的修复；删除前会先原样备份，任何一步不通过都会还原。"))
                         bullet(String(localized: "以后接到 Windows 时，建议仍在“属性 → 工具 → 检查”中检查一次。"))
                     }
-                    .font(.callout).foregroundStyle(.secondary)
+                    .readingFont(.callout).foregroundStyle(.secondary)
                     Toggle("我已了解：盘屿会删除这些失效条目，Windows 的磁盘检查是更稳妥的办法", isOn: $accepted)
                 } header: {
                     Text("在 Mac 上删除失效条目")
@@ -162,10 +162,10 @@ struct StaleEntryRepairView: View {
                 ("xmark.octagon.fill", .red, Text("需要在 Windows 中检查"), HelperDiskFailure.staleEntriesNotRepairable.errorDescription ?? "")
             }
         return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.title2).foregroundStyle(tint).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: icon).readingFont(.title2).foregroundStyle(tint).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                title.font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                title.readingFont(.headline)
+                Text(detail).readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 4)
@@ -178,7 +178,7 @@ struct StaleEntryRepairView: View {
                 .accessibilityLabel(ok ? String(localized: "符合") : String(localized: "不符合"))
             VStack(alignment: .leading, spacing: 3) {
                 title
-                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let detail { Text(detail).readingFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
     }

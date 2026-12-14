@@ -39,12 +39,12 @@ struct CopyJobsSection: View {
     @ViewBuilder private func row(_ job: CopyQueue.Job) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title(job)).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(title(job)).readingFont(.headline).lineLimit(2).truncationMode(.middle).help(title(job))
                 Spacer()
                 buttons(job)
             }
             if job.running && job.status.checking {
-                Text("核对进度").font(.caption).foregroundStyle(.secondary)
+                Text("核对进度").readingFont(.caption).foregroundStyle(.secondary)
                 if job.status.bytesToCheck > 0 {
                     ProgressView(value: Double(job.status.checkedBytes), total: Double(job.status.bytesToCheck))
                         .accessibilityLabel("核对进度")
@@ -52,20 +52,25 @@ struct CopyJobsSection: View {
                     ProgressView().accessibilityLabel("核对进度")
                 }
             } else {
-                Text("拷贝进度").font(.caption).foregroundStyle(.secondary)
+                Text("拷贝进度").readingFont(.caption).foregroundStyle(.secondary)
                 ProgressView(value: job.fraction).accessibilityLabel("拷贝进度")
             }
-            Text(detail(job)).font(.caption).foregroundStyle(job.progress.pause == .problem ? .red : .secondary).lineLimit(4)
+            Text(detail(job)).readingFont(.caption).foregroundStyle(job.progress.pause == .problem ? .red : .secondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if job.running {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if job.status.checking, let rate = job.comparisonBytesPerSecond() {
                         Text("核对速度：\(Self.speed(rate))")
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            .readingFont(.caption).foregroundStyle(.secondary).monospacedDigit()
                     } else if let rate = job.transferBytesPerSecond() {
-                        Text("速度：\(Self.speed(rate))")
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("速度：\(Self.speed(rate))")
+                            if let seconds = job.estimatedSecondsRemaining(rate: rate) {
+                                let duration = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+                                Text("预计剩余 \(duration)")
+                            }
+                        }.readingFont(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
             }
