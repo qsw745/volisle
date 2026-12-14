@@ -3,6 +3,13 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.18 · December 14, 2026</h2><ul>
+<li>Choose a font and weight in Settings → Appearance. Adjust text from 12 to 20 pt in one-point steps. The default is PingFang SC Medium at 16 pt. Press ⌘0 to reset the size.</li>
+<li>The sidebar and menu bar can show external exFAT, FAT32 and APFS volumes. New installations show them by default. After upgrading, expand Other Disks or turn them on in Settings → General.</li>
+<li>Copying many small files now requires fewer interface updates. Volisle estimates time remaining when a transfer rate is available and refreshes free space after copying.</li>
+<li>Fixed an issue that could prevent your Mac from sleeping when the keep-awake option was off.</li>
+<li>Settings are organized into seven categories with fewer repeated background checks. Disk operations show their current step, and you can view and copy error details.</li>
+</ul>
 <h2>0.9.17 · December 14, 2026</h2><ul>
 <li>If macOS cannot load or contact Volisle NTFS, you can now go straight to extension settings.</li>
 <li>Volisle now detects stalled NTFS write mounts sooner and verifies the drive state afterward.</li>

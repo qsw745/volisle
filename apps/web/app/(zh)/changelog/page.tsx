@@ -3,6 +3,13 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.18 · 2026 年 12 月 14 日</h2><ul>
+<li>在“设置 → 外观”里选择字体和字重，字号可从 12 到 20 磅逐磅调整。默认使用苹方、16 磅、适中字重，按 ⌘0 可恢复默认字号。</li>
+<li>侧栏和菜单栏可显示 exFAT、FAT32、APFS 等外接磁盘。新安装默认显示，升级用户可展开“其他磁盘”查看，或在“设置 → 通用”中开启常显。</li>
+<li>拷贝大量小文件时减少界面刷新。速度稳定后显示预计剩余时间，拷贝完成后刷新可用空间。</li>
+<li>修复关闭拷贝防休眠后 Mac 仍可能无法自动睡眠的问题。</li>
+<li>设置分为七类，减少重复的后台检查。磁盘操作会显示当前步骤，遇到错误时可查看和复制详情。</li>
+</ul>
 <h2>0.9.17 · 2026 年 12 月 14 日</h2><ul>
 <li>macOS 未能加载或调用盘屿 NTFS 扩展时，显示对应提示并提供系统设置入口。</li>
 <li>普通 NTFS 读写挂载超时后，盘屿会更早结束等待并核验磁盘状态。</li>

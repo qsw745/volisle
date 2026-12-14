@@ -3,6 +3,7 @@
 "更新通道尚未开放" = "The update channel is not open yet";
 "此版本由 App Store 提供更新" = "This version is updated through the App Store";
 "后台检查新版本，有更新时提醒" = "Checks for new versions in the background and lets you know";
+"已关闭自动检查" = "Automatic checks are off";
 "更新后的后台组件需要恢复，请在设置中检查。" = "The background component needs to be restored after the update. Check it in Settings.";
 "更新暂不可用：%@" = "Updates are unavailable: %@";
 "正在检查更新…" = "Checking for updates…";
@@ -150,7 +151,8 @@
 "首次使用" = "Setup";
 "更新" = "Updates";
 "支持" = "Support";
-"首次授权后自动处理支持的外接磁盘。关闭窗口后仍在后台运行；关闭此开关不会中断已经启用的读写。" = "After the one-time setup, supported external disks are handled automatically. Volisle keeps running in the background after you close the window; turning this off doesn’t interrupt write access that’s already on.";
+"首次授权后，关闭窗口也能自动处理支持的磁盘。" = "After setup, supported disks are handled even when the window is closed.";
+"关闭后，已启用读写的磁盘不受影响。" = "Disks that are already writable stay writable.";
 "签名安装版可设置登录启动。" = "Open at login is available in the signed release.";
 "插入 NTFS 磁盘时自动启用读写" = "Turn on write access when an NTFS disk is connected";
 "外观" = "Appearance";
@@ -166,7 +168,8 @@
 "自动检查更新" = "Automatically check for updates";
 "自动下载更新" = "Automatically download updates";
 "检查更新" = "Check for Updates";
-"诊断仅保存在本机，不包含文件内容、卷名或完整路径；附带盘屿最近 24 小时的运行记录（已去掉路径、名称和标识），便于定位问题。" = "Diagnostics are saved only on this Mac and contain no file contents, volume names or full paths. They include Volisle’s activity from the last 24 hours (with paths, names and identifiers removed) to help find the cause of a problem.";
+"诊断报告" = "Diagnostic Report";
+"报告仅保存在本机，包含近 24 小时的运行记录。已隐去路径、名称和标识，不含文件内容。" = "The report stays on this Mac. It includes logs from the last 24 hours with paths, names and identifiers removed. File contents are excluded.";
 "导出诊断…" = "Export Diagnostics…";
 "状态" = "Status";
 "重新检查" = "Check Again";
@@ -418,7 +421,6 @@
 "这块盘上次读写时被直接断开。插回后盘屿要先把盘恢复到断开前的一致状态，但恢复前的安全核对没有通过，为保护数据保持只读，没有做任何修改。盘里的文件仍可只读打开和拷出。请在设置 → 支持中导出诊断并反馈；急用时可以接回 Windows 检查磁盘（属性 → 工具 → 检查），安全弹出后再插回。" = "This disk was disconnected while being written to. Volisle first returns such a disk to its consistent state from before the disconnection, but the safety check before doing so didn’t pass, so the disk stays read-only and nothing was changed. You can still open and copy its files. Export diagnostics in Settings → Support and send them to us; if you need the disk right away, check it in Windows (Properties → Tools → Check), eject it safely, and connect it again.";
 "这块盘上次读写时被直接断开，盘屿这次没能完成恢复，磁盘保持只读，数据不受影响。请拔下后重新插入再试；仍然出现时，请在设置 → 支持中导出诊断并反馈。" = "This disk was disconnected while being written to, and Volisle couldn’t finish restoring it this time, so it stays read-only and your data isn’t affected. Unplug it and connect it again to retry. If this keeps happening, export diagnostics in Settings → Support and send them to us.";
 "这块盘处于写保护状态，只能读取。请检查磁盘或读卡器上的写保护（锁定）开关，拨开后重新插入。" = "This disk is write-protected, so it can only be read. Check the write-protect (lock) switch on the disk or card reader, unlock it, and connect the disk again.";
-"按顺序打开下面三项，每项设置一次即可。打开后会自动打勾。" = "Turn these on in order; each needs setting only once. Each one ticks itself when it’s on.";
 "还需允许盘屿读取磁盘：在“系统设置 → 隐私与安全性 → 完全磁盘访问”中打开“盘屿”。" = "Volisle still needs permission to read disks: turn on Volisle in System Settings → Privacy & Security → Full Disk Access.";
 "已完成" = "Done";
 "进行中" = "In progress";
@@ -609,7 +611,8 @@
 "后台组件还在处理这块盘，请不要拔下它。等几分钟后在盘屿里点“刷新”；仍然没有挂上时，拔下后重新插入。" = "The background component is still working on this disk; don’t unplug it. Wait a few minutes, then click Refresh in Volisle; if the disk still isn’t mounted, unplug it and connect it again.";
 "正在 Mac 上恢复磁盘，请勿拔出…" = "Recovering the disk on this Mac. Don’t unplug it…";
 "正在补写这块盘" = "Replaying this disk’s log";
-"用“拷贝到这块盘…”拷贝时，Mac 不会因为闲置而睡眠，屏幕仍会按系统设置关闭。合上笔记本或手动选择睡眠时仍会睡眠，拷贝随之暂停，醒来后磁盘重新开启读写就会接着拷。" = "While copying with “Copy to This Disk…”, the Mac won’t sleep from being idle; the display still turns off as set in System Settings. Closing a laptop’s lid or choosing Sleep still sleeps the Mac: the copy pauses and continues once the disk is writable again after waking.";
+"仅适用于“拷贝到这块盘…”，屏幕仍会按系统设置关闭。" = "Applies only to “Copy to This Disk…”. The display can still turn off.";
+"合盖或手动睡眠会暂停拷贝。唤醒后，磁盘恢复读写时会继续拷贝。" = "Closing the lid or choosing Sleep pauses the copy. After waking, copying resumes when the disk is writable again.";
 "拷贝期间不让 Mac 自动睡眠" = "Keep the Mac awake while copying";
 "盘屿正在拷贝文件到磁盘" = "Volisle is copying files to a disk";
 "没能检查这块盘" = "Couldn’t Check the Disk";
@@ -824,7 +827,8 @@
 "读写状态" = "Access";
 "BitLocker · %@" = "BitLocker · %@";
 "显示其他格式的磁盘" = "Show disks with other formats";
-"在侧栏和菜单栏中显示 exFAT、FAT32、APFS 等磁盘。关闭后仍可展开“其他磁盘”查看。" = "Show exFAT, FAT32, APFS and similar disks in the sidebar and menu bar. When off, expand “Other Disks” to see them.";
+"在侧栏和菜单栏中显示 exFAT、FAT32、APFS 等磁盘。" = "Show exFAT, FAT32, APFS and other disks in the sidebar and menu bar.";
+"展开“其他磁盘”仍可查看这些磁盘。" = "Expand “Other Disks” to see these disks.";
 "其他磁盘（%lld）" = "Other Disks (%lld)";
 "未发现 NTFS 磁盘" = "No NTFS disks found";
 "已检测到 %lld 个其他格式的外接磁盘，当前已隐藏。" = "External disks with other formats currently hidden: %lld";

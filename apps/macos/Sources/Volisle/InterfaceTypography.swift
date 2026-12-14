@@ -106,35 +106,42 @@ struct TypographyControls: View {
                 if !family.isEmpty && family != "PingFang SC" && !Self.families.contains(family) { family = "" }
             }
             LabeledContent("字号") {
-                HStack(spacing: 10) {
-                    HStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    sizeButton("缩小文字", symbol: "minus", offset: -1)
+                    Slider(value: Binding(
+                        get: { Double(size.rawValue) },
+                        set: { if let next = ReadingSize(rawValue: Int($0.rounded())) { size = next } }
+                    ), in: Double(ReadingSize.minimum.rawValue)...Double(ReadingSize.maximum.rawValue), step: 1) {
+                        Text("字号")
+                    }
+                    .labelsHidden()
+                    .accessibilityValue(Text("\(size.rawValue) 磅"))
+                    sizeButton("放大文字", symbol: "plus", offset: 1)
+                    Menu {
                         preset("小", .small)
                         preset("标准", .standard)
                         preset("大", .large)
                         preset("特大", .extraLarge)
-                    }.controlSize(.small)
-                    Text("\(size.rawValue) 磅").monospacedDigit().fixedSize()
-                    Stepper("字号", value: Binding(
-                        get: { size.rawValue },
-                        set: { if let next = ReadingSize(rawValue: $0) { size = next } }
-                    ), in: ReadingSize.minimum.rawValue...ReadingSize.maximum.rawValue)
-                    .labelsHidden()
+                    } label: {
+                        Text("\(size.rawValue) 磅").monospacedDigit()
+                    }
                     .fixedSize()
-                    .accessibilityValue(Text("\(size.rawValue) 磅"))
                 }
+                .frame(maxWidth: 280)
             }
             Picker("字重", selection: $weight) {
                 Text("常规").tag(ReadingWeight.regular)
                 Text("适中").tag(ReadingWeight.medium)
                 Text("加粗").tag(ReadingWeight.bold)
-            }.pickerStyle(.segmented)
-            HStack(spacing: 14) {
-                Image(systemName: "externaldrive.fill").font(.system(size: 32)).foregroundStyle(.blue)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("移动硬盘").readingFont(.title)
+            }
+            .pickerStyle(.segmented)
+            HStack(spacing: 10) {
+                Image(systemName: "externaldrive.fill").font(.system(size: 24)).foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("移动硬盘").readingFont(.headline)
                     Text("NTFS · 可读写").readingFont(.callout).foregroundStyle(.secondary)
-                    Text("字体预览").readingFont(.caption).foregroundStyle(.secondary)
                 }
+                .help("字体预览")
                 Spacer()
                 Button("恢复默认字体") {
                     let defaults = InterfaceTypography.preferred
@@ -142,16 +149,26 @@ struct TypographyControls: View {
                     size = defaults.size
                     weight = defaults.weight
                 }
+                .buttonStyle(.link)
                 .font(.body)
-            }.padding(.vertical, 6)
+            }.padding(.vertical, 4)
         }
     }
 
+    private func sizeButton(_ title: LocalizedStringKey, symbol: String, offset: Int) -> some View {
+        Button { size = size.shifted(by: offset) } label: {
+            Image(systemName: symbol).frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+        .disabled(size == size.shifted(by: offset))
+    }
+
     private func preset(_ title: LocalizedStringKey, _ value: ReadingSize) -> some View {
-        Button { size = value } label: { Text(title) }
-            .buttonStyle(.bordered)
-            .tint(size == value ? Color.accentColor : nil)
-            .accessibilityAddTraits(size == value ? .isSelected : [])
-            .help(Text("\(value.rawValue) 磅"))
+        Button { size = value } label: {
+            if size == value { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
     }
 }

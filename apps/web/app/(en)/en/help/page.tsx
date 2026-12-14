@@ -11,6 +11,8 @@ export default function Page() { return <ArticlePage locale="en" title="Connect,
 <li><strong>Connect a disk</strong><span>Connect an NTFS external drive or USB flash drive. Volisle checks it in the background and turns on write access when it passes; the sidebar shows “Read-write”.</span></li>
 <li><strong>Use it as usual</strong><span>Create, edit, save, move, or delete files in Finder and your other apps.</span></li>
 <li><strong>Eject</strong><span>Eject the disk in Volisle or Finder before unplugging it. If you’re told the disk is in use, quit the app using it first.</span></li></ol>
+<h2>Finding other disks</h2><p>If an external exFAT, FAT32 or APFS disk is missing, expand Other Disks in the sidebar. To keep these disks visible, turn on “Show disks with other formats” in Settings → General.</p>
+<h2>Adjusting text</h2><p>Choose a font and weight in Settings → Appearance. Adjust the size from 12 to 20 pt in one-point steps. Press ⌘0 to return to 16 pt.</p>
 <h2>If a disk is read-only</h2><p>Select the disk and click “Can’t write? Check why”: Volisle checks each condition write access needs—the background component, Full Disk Access, the file system extension, the disk itself, and why the last attempt failed—and shows what to do for each, often with a button that does it. You can also follow the message at the bottom of the window:</p><ul>
 <li><strong>The top of the window says one step is left and the file system extension is off</strong>: open System Settings → General → Login Items &amp; Extensions → File System Extensions and turn on “Volisle NTFS”. You can ignore the “FSKit Modules” switch under Volisle on the By App page, even if it won’t turn on. No restart is needed—reconnect the disk or click Refresh in Volisle.</li>
 <li><strong>It wasn’t ejected safely from Windows last time</strong>: connect the disk to Windows, open it once, eject it with “Safely Remove Hardware” in the taskbar, then reconnect it to your Mac.</li>
@@ -41,7 +43,7 @@ export default function Page() { return <ArticlePage locale="en" title="Connect,
 <h2 id="uninstall">Uninstall</h2><ol className="timeline">
 <li><strong>Eject disks</strong><span>Eject all NTFS disks in Volisle or Finder.</span></li>
 <li><strong>Turn off open at login</strong><span>Open Settings (⌘,) and, under General, turn off “Open Volisle at login”.</span></li>
-<li><strong>Remove the component</strong><span>In Settings → Support, expand “NTFS Engine” and click “Remove Component”. Background Component should then show “Not set up”.</span></li>
+<li><strong>Remove the component</strong><span>In Settings → Permissions &amp; Extensions, expand “NTFS Engine” and click “Remove Component”. Background Component should then show “Not set up”.</span></li>
 <li><strong>Delete the app</strong><span>Quit Volisle (⌘Q) and drag Volisle from Applications to the Trash.</span></li></ol>
 <p>After these steps, Volisle no longer runs in the background and its file system extension disappears from System Settings. Files on your disks aren’t affected, and macOS can still open NTFS disks read-only.</p>
 <h3>Remove everything (optional)</h3>

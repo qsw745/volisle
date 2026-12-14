@@ -1,0 +1,10 @@
+盘屿 0.9.19 · Volisle 0.9.19
+
+· 精简设置页面，常用选项和说明放在一起。通用页会根据开关状态提示如何查看其他格式的磁盘。
+· 在“外观”中可直接切换浅色和深色。拖动滑杆或点加减号可逐磅调整字号，点字号数值仍可选择四档预设。
+· “权限与扩展”直接显示 NTFS 引擎状态。“更新”显示当前版本，关闭自动检查后提示同步变化。
+· 在“支持”中更容易找到帮助、反馈和诊断报告。原有字体和磁盘偏好会保留。
+· Settings now groups related controls and descriptions. General shows how to find disks with other formats when they are hidden.
+· Switch between light and dark modes in Appearance. Use the slider or the minus and plus buttons to adjust text in one-point steps. Click the size to choose a preset.
+· Permissions & Extensions shows the NTFS engine status at a glance. Updates shows your installed version and reflects whether automatic checks are on.
+· Find help, feedback and diagnostic reports in Support. Your existing font and disk preferences are preserved.

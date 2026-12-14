@@ -11,6 +11,8 @@ export default function Page() { return <ArticlePage title="连接，然后开�
 <li><strong>插入磁盘</strong><span>插入 NTFS 移动硬盘或 U 盘。盘屿在后台检查，通过后自动开启读写，侧栏会显示“可读写”。</span></li>
 <li><strong>照常使用</strong><span>在 Finder 和其他应用里新建、编辑、保存、移动或删除文件。</span></li>
 <li><strong>推出</strong><span>在盘屿或 Finder 中推出后再拔线。提示磁盘正被使用时，先关闭占用它的应用。</span></li></ol>
+<h2>查看其他格式的磁盘</h2><p>找不到 exFAT、FAT32 或 APFS 外接盘时，可展开侧栏中的“其他磁盘”。想让它们一直显示，在设置 → 通用中打开“显示其他格式的磁盘”。</p>
+<h2>调整字体和字号</h2><p>在设置 → 外观中选择字体和字重。字号可从 12 到 20 磅逐磅调整，按 ⌘0 可恢复到 16 磅。</p>
 <h2>磁盘只读了怎么办</h2><p>选中这块盘，点“读写不了？检查一下”：盘屿会逐项检查开启读写需要的条件——后台组件、完全磁盘访问、文件系统扩展、这块盘本身，以及上次没成功的原因——每项不通过都附有处理办法，很多可以一键处理。也可以看窗口底部的提示，按提示处理：</p><ul>
 <li><strong>窗口顶部提示“还差一步”，文件系统扩展还没打开</strong>：打开“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”，打开“盘屿 NTFS”右边的开关。“按 App”页面里盘屿下面的“FSKit Modules”开关不用管，打不开也没关系。不需要重启，打开后把磁盘拔下再插上，或点盘屿右上角的刷新。</li>
 <li><strong>上次在 Windows 中没有安全弹出</strong>：把磁盘接回 Windows，打开一次，然后用任务栏的“安全删除硬件”弹出，再插回 Mac。</li>
@@ -41,7 +43,7 @@ export default function Page() { return <ArticlePage title="连接，然后开�
 <h2 id="uninstall">卸载</h2><ol className="timeline">
 <li><strong>推出磁盘</strong><span>在盘屿或 Finder 中推出所有 NTFS 磁盘。</span></li>
 <li><strong>关闭登录启动</strong><span>打开设置（⌘,），在“通用”中关闭“登录时启动盘屿”。</span></li>
-<li><strong>移除组件</strong><span>在设置 → 支持中展开“NTFS 引擎”，点“移除组件”，看到后台组件显示“尚未设置”即可。</span></li>
+<li><strong>移除组件</strong><span>在设置 → 权限与扩展中展开“NTFS 引擎”，点“移除组件”，看到后台组件显示“尚未设置”即可。</span></li>
 <li><strong>删除应用</strong><span>退出盘屿（⌘Q），把“应用程序”中的“盘屿”拖到废纸篓。</span></li></ol>
 <p>完成以上步骤后，盘屿不会再在后台运行，文件系统扩展也会从系统设置中消失。磁盘上的文件不受影响，NTFS 磁盘之后仍可由 macOS 以只读方式打开。</p>
 <h3>彻底清除（可选）</h3>

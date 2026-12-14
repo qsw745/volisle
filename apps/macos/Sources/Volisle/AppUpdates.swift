@@ -8,7 +8,8 @@ import VolisleCore
     let maintenance = UpdateMaintenance()
     private(set) var available = false
     private(set) var canCheck = false
-    private(set) var message = String(localized: "更新通道尚未开放")
+    // When idle, Settings derives the hint from the current automatic-check preference.
+    private(set) var message: String? = String(localized: "更新通道尚未开放")
     private(set) var pendingInstall = false
     private(set) var canRetryInstallation = false
     var automaticChecks = true {
@@ -56,7 +57,7 @@ import VolisleCore
             let allowed = change.newValue ?? false
             Task { @MainActor in self?.canCheck = allowed }
         }
-        do { try controller.updater.start(); available = true; message = String(localized: "后台检查新版本，有更新时提醒") }
+        do { try controller.updater.start(); available = true; message = nil }
         catch { message = String(localized: "更新暂不可用：\(error.localizedDescription)") }
     }
     func check() {
@@ -114,7 +115,7 @@ import VolisleCore
             await cancelPreparation()
             let alert = NSAlert()
             alert.messageText = String(localized: "暂时不能安装更新")
-            alert.informativeText = String(localized: "请结束磁盘上的文件操作后，通过“检查更新”重试。当前版本会继续保留。") + "\n" + message
+            alert.informativeText = String(localized: "请结束磁盘上的文件操作后，通过“检查更新”重试。当前版本会继续保留。") + "\n" + error.localizedDescription
             alert.addButton(withTitle: String(localized: "知道了"))
             alert.runModal()
         }
