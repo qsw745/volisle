@@ -199,6 +199,10 @@ public enum DiagnosticEvents {
             (#"(?i)volisle-bde=[^,\s]+"#, "volisle-bde=…"),
             (#"(?<![0-9])(?:[0-9]{6}[ \t-]*){7}[0-9]{6}(?![0-9])"#, "<key>"),
             (#"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])"#, "<id>"),
+            // User and volume paths may contain spaces. A token-based replacement
+            // can leave the last name or the remainder of a file name visible.
+            (#"(?i)(?:file://)?/(?:Users|Volumes)/[^\r\n]*?(?= 失败$|[\r\n]|$)"#, "<路径>"),
+            (#"(?i)\b(password|passphrase|token|authorization)\s*[:=]\s*[^\r\n]+"#, "$1=<key>"),
             (#"/(?:Users|Volumes|private|var|tmp|dev|Library|System|Applications|opt|usr|etc|cores)(?:/[^\s，。；：“”"'()（）\[\]]*)*"#, "<路径>"),
             (#"“[^”]*”"#, "“<名称>”"),
             (#"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"#, "<id>"),

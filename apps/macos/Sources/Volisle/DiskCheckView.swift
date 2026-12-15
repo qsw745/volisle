@@ -24,7 +24,7 @@ struct DiskCheckView: View {
                 Section {
                     ForEach(items) { row($0) }
                 } footer: {
-                    Text("还是解决不了？导出诊断附在反馈里，里面有盘屿各部分的记录，可以直接看出卡在哪一步。")
+                    Text("仍然无法解决？在诊断预览中提交反馈，附上脱敏报告，方便开发者查找原因。")
                         .foregroundStyle(.secondary).sectionNote()
                 }
             }

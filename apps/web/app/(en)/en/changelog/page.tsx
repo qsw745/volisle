@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.21 · December 15, 2026</h2><ul>
+<li>Preview and optionally include redacted diagnostics in the feedback form. Long logs prioritize key errors. You decide when to submit.</li>
+<li>Diagnostics distinguishes extension availability from the last read-write mount result. Mount stages are logged, and verbose errors are less likely to cause timeouts.</li>
+<li>After a check or repair, Volisle stops if completion is uncertain or remounting fails. It verifies the partition again before resuming write access.</li>
+<li>Adjusted the Settings title bar and aligned the main window divider.</li>
+</ul>
 <h2>0.9.20 · December 15, 2026</h2><ul>
 <li>Turn off “Show disks with other formats” to show only NTFS and recognized BitLocker disks in the sidebar and menu bar. Finder is unaffected.</li>
 <li>Diagnostics now shows disk and component status while the last 24 hours of logs load in the background. Closing the preview cancels the read.</li>

@@ -38,7 +38,7 @@ export default function Page() { return <ArticlePage title="连接，然后开�
 <h2 id="bitlocker">BitLocker 加密的磁盘</h2><p>插入后，侧栏会显示“BitLocker · 已锁定”。选中它，输入密码，或切换到“恢复密钥”输入 48 位数字，点“解锁”。解锁后自动打开 Finder，可以像普通磁盘一样拷贝、修改和删除文件。用完先点“锁定”或在 Finder 中推出，再拔线；直接拔线的话，下次解锁会先撤回拔线前约 20 秒内的写入。如果盘需要检查、来自休眠的 Windows 或上次没有安全弹出，会以只读方式打开，并说明原因；BitLocker 盘需要检查时请在 Windows 中检查（“在 Mac 上检查…”只用于普通 NTFS 盘）。恢复密钥通常保存在你的 Microsoft 账户（aka.ms/myrecoverykey）、打印件或开启 BitLocker 时保存的文件里。密码只用于本次解锁，不会保存。正在加密或解密中的磁盘请等 Windows 完成后再试。支持 Windows 7 的“带扩散器的 AES”（128/256 位），已在原生加密分区完成实体双向读写验证；恢复密钥实测为 128 位样本。</p>
 <h2>常见问题</h2><Faq/>
 <h2>导出诊断</h2><p>在设置 → 支持中选择“查看诊断…”，也可从“读写不了？检查一下”进入。切换到“运行日志”可搜索记录或只看错误。复制或导出时会保留完整报告。报告包含系统与组件状态、外接盘的类型和连接方式、最近 20 次磁盘操作的结果，以及盘屿最近 24 小时的运行记录（已去掉路径、名称和磁盘标识），不含卷名、完整路径或文件内容。导出前可以先预览；反馈问题时附上它，通常不用来回询问就能看出卡在哪一步。</p>
-<h2 id="feedback">反馈问题</h2><p>遇到问题或有建议，可以在 <a className="inline-link" href="https://github.com/qsw745/volisle-feedback/issues/new/choose">GitHub 反馈页</a>提交（需要 GitHub 账号）。请写明 macOS 版本、盘屿版本和窗口里的提示；附上导出的诊断报告最有帮助。提交前请检查一遍，不要贴出卷名、文件路径等个人信息。</p>
+<h2 id="feedback">反馈问题</h2><p>官网版 0.9.22 起，打开“设置 → 支持 → 提交反馈”，填写问题描述，检查默认附带的完整脱敏报告后再提交。取消勾选即可仅发送描述。无需 GitHub 账号。提交成功后请保留反馈编号。旧版仍可使用 <a className="inline-link" href="https://github.com/qsw745/volisle/issues/new/choose">GitHub 公开反馈页</a>，请勿公开敏感信息。</p>
 <h2>更新</h2><p>盘屿会自动检查更新，也可以在设置中手动检查。安装更新前会先安全结束磁盘读写，磁盘正被使用时会等待。</p>
 <h2 id="uninstall">卸载</h2><ol className="timeline">
 <li><strong>推出磁盘</strong><span>在盘屿或 Finder 中推出所有 NTFS 磁盘。</span></li>

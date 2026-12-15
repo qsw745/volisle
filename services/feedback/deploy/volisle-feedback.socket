@@ -1,0 +1,11 @@
+[Unit]
+Description=Volisle feedback socket
+
+[Socket]
+ListenStream=/opt/nginx/conf.d/volisle-feedback.sock
+ExecStartPost=/usr/bin/chgrp 101 /opt/nginx/conf.d/volisle-feedback.sock
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

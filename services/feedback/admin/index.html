@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>盘屿 · 反馈管理</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1854d6"/><path d="M5 16h6l3-8 4 16 3-8h6" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"/></svg>盘屿<span>反馈管理</span></div><button id="exit" hidden>退出登录</button></header>
+<main>
+<div id="notice" role="alert" hidden></div>
+<form id="login">
+<h1>登录反馈后台</h1>
+<p>仅限管理员查看用户提交的反馈和诊断报告。</p>
+<label for="password">管理口令</label>
+<input required id="password" type="password" autocomplete="current-password" placeholder="输入管理口令">
+<button class="primary">登录</button>
+</form>
+<section id="inbox" hidden>
+<div class="title"><h1>用户反馈</h1><button id="reload">刷新</button></div>
+<form id="filters">
+<select id="status" aria-label="处理状态"><option value="">全部状态</option><option value="new">待处理</option><option value="resolved">已处理</option></select>
+<input type="search" id="ref" placeholder="输入反馈编号或前几位" pattern="[0-9a-fA-F]{0,32}" maxlength="32" aria-label="反馈编号">
+<button>查找</button>
+</form>
+<div class="split">
+<section aria-label="反馈列表">
+<div id="list"></div>
+<nav><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></nav>
+</section>
+<article id="detail"><p>选择一条反馈查看详情。</p></article>
+</div>
+<footer>反馈保留 90 天 · 仅在排查问题时下载报告，使用后请删除本地副本。</footer>
+</section>
+</main>
+</body></html>

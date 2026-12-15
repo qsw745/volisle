@@ -1,18 +1,20 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.20</title><pubDate>Tue, 15 Dec 2026 01:13:34 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.20
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.21</title><pubDate>Tue, 15 Dec 2026 03:08:05 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.21
 
-· 关闭“显示其他格式的磁盘”后，侧栏和菜单栏只显示 NTFS 和已识别的 BitLocker 磁盘。此设置不影响访达中的磁盘和文件。
-· 诊断预览打开后先显示磁盘和组件状态，后台读取最近 24 小时的日志。关闭窗口会取消读取。
-· 运行日志按时间从新到旧排列，支持搜索和只看错误。复制、导出文本或 JSON 都会保留完整报告。
+· 提交反馈时可先预览并选择是否附带脱敏诊断。长日志优先保留关键错误，打开反馈表单后由你确认提交。
+· 诊断中分别显示扩展启用情况和最近读写挂载结果，记录挂载阶段，减少大量错误输出造成的超时。
+· 检查或修复后，如果未能确认后台已完成或系统重新挂载失败，盘屿会提示你并停止后续自动读写。恢复读写前会重新核对分区。
+· 调整设置窗口标题栏高度，修正主窗口分隔线对齐。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.20-106-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.20
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.21-107-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.21
 
-· Turn off “Show disks with other formats” to show only NTFS and recognized BitLocker disks in the sidebar and menu bar. Finder is unaffected.
-· Diagnostics now shows disk and component status while the last 24 hours of logs load in the background. Closing the preview cancels the read.
-· Search the activity log or show errors only, with the newest entries first. Copying and exporting as text or JSON always include the full report.
+· Preview and optionally include redacted diagnostics in the feedback form. Long logs prioritize key errors. You decide when to submit.
+· Diagnostics distinguishes extension availability from the last read-write mount result. Mount stages are logged, and verbose errors are less likely to cause timeouts.
+· After a check or repair, Volisle stops if completion is uncertain or remounting fails. It verifies the partition again before resuming write access.
+· Adjusted the Settings title bar and aligned the main window divider.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.20-106-source.tar.gz</description><sparkle:version>106</sparkle:version><sparkle:shortVersionString>0.9.20</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.20-106-universal.zip" length="12249567" type="application/octet-stream" sparkle:edSignature="+G9gsB6h3Wd7kVmb5Dd4L45dY98umkc9WSGlydRGo7bYC5JdhIdhweATesK+tMswkhGr8bHkWVduR/YngtK8Cw==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: Nq8irg57ZTyV8jtcKwqik0o6RRDGreWPQoOFwI6hYrq8CbJkVVHuLkOdUfDka9Td1ouqE+l/CwnDevF/9LBhDw==
-length: 2211
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.21-107-source.tar.gz</description><sparkle:version>107</sparkle:version><sparkle:shortVersionString>0.9.21</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.21-107-universal.zip" length="12451436" type="application/octet-stream" sparkle:edSignature="bGN7NADNz38zMfnEkFiWaHoUezXq/MsD41sqiGmxqUIqElWynnd90VMDjc8IfjM6ldCLklPDW/GCTR9mVT9RBA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: Goytr+yGx/zQl1vhu7wsGNIV4vbxW/7zDYPNjFlIJ+EVShTAwjA2Oxo4H455+fqTLJ7p+WFIPM/zRqLLOz80BA==
+length: 2403
 -->

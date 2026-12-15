@@ -1,0 +1,9 @@
+盘屿 0.9.22 · Volisle 0.9.22
+
+· 直接在“设置 → 支持”或诊断预览里提交反馈，无需 GitHub 账号。提交成功后可复制反馈编号。
+· 默认附带完整脱敏报告，可在提交前查看或取消附带。反馈仅供开发者排查问题，保留 90 天。
+· 加强对含空格的路径和授权字段的脱敏处理。
+
+· Send feedback from Settings → Support or the diagnostics preview without a GitHub account. Copy the feedback ID after submission.
+· Review the complete redacted report before sending or opt out. Feedback is private to the developer and retained for 90 days.
+· Improved redaction of paths with spaces and authorization fields.

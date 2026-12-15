@@ -1,0 +1,4 @@
+/feedback
+/reports.db*
+/.env
+/*.key

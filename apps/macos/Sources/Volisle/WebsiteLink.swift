@@ -1,14 +1,13 @@
 import Foundation
 
-/// Pages on the website and the public feedback repository, in the language the app is shown in.
+/// Pages on the website, in the language the app is shown in.
 enum WebsiteLink {
-    case home, help, support, feedback
+    case home, help, support
 
     var url: URL {
-        if self == .feedback { return URL(string: "https://github.com/qsw745/volisle/issues")! }
         let language = Bundle.main.preferredLocalizations.first == "en" ? "en/" : ""
         let page = switch self {
-        case .home, .feedback: ""
+        case .home: ""
         case .help: "help/"
         case .support: "support/"
         }

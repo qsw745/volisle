@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.21 · 2026 年 12 月 15 日</h2><ul>
+<li>提交反馈时可先预览并选择是否附带脱敏诊断。长日志优先保留关键错误，打开反馈表单后由你确认提交。</li>
+<li>诊断中分别显示扩展启用情况和最近读写挂载结果，记录挂载阶段，减少大量错误输出造成的超时。</li>
+<li>检查或修复后，如果未能确认后台已完成或系统重新挂载失败，盘屿会提示你并停止后续自动读写。恢复读写前会重新核对分区。</li>
+<li>调整设置窗口标题栏高度，修正主窗口分隔线对齐。</li>
+</ul>
 <h2>0.9.20 · 2026 年 12 月 15 日</h2><ul>
 <li>关闭“显示其他格式的磁盘”后，侧栏和菜单栏只显示 NTFS 和已识别的 BitLocker 磁盘。此设置不影响访达中的磁盘和文件。</li>
 <li>诊断预览打开后先显示磁盘和组件状态，后台读取最近 24 小时的日志。关闭窗口会取消读取。</li>

@@ -6,109 +6,76 @@ import VolisleCore
 private func fixture() -> DiagnosticReport {
     DiagnosticReport(volumes: [], diskServiceRunning: true,
                      engine: .init(available: true, finderReadWrite: true, reason: "private"),
-                     appVersion: "0.9.20 (106)", helper: .init(state: "connected", fullDiskAccess: true, packageVerified: true))
+                     appVersion: "0.9.22 (QA)", helper: .init(state: "connected", fullDiskAccess: true, packageVerified: true))
 }
 
-private func checkForm(_ draft: FeedbackDraft, _ report: DiagnosticReport) throws {
-    let components = try #require(URLComponents(url: draft.url, resolvingAgainstBaseURL: false))
-    #expect(components.scheme == "https")
-    #expect(components.host == "github.com")
-    #expect(components.path == "/qsw745/volisle/issues/new")
-    #expect(components.fragment == nil)
-    #expect(!draft.url.absoluteString.contains("+"))
-    #expect(draft.url.absoluteString.utf8.count <= 6000)
-    let items = try #require(components.queryItems)
-    #expect(items.count == 4)
-    let form = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
-    #expect(form["template"] == "bug_report.yml")
-    #expect(form["volisle-version"] == report.appVersion)
-    #expect(form["macos-version"] == report.systemVersion)
-    #expect(form["diagnostics"] == "    " + draft.preview.replacingOccurrences(of: "\n", with: "\n    "))
-    #expect(draft.fullText == report.text)
-}
-
-@Test func feedbackWithoutLogsHasNoQueryOrMetadata() {
-    #expect(FeedbackDraft.withoutDiagnostics.absoluteString == "https://github.com/qsw745/volisle/issues/new/choose")
-}
-
-@Test func completeFeedbackPreservesSymbolsAndRedaction() throws {
+private func longReport() -> DiagnosticReport {
     var report = fixture()
-    let example = "HFS+ 50% &title=foo #? \n@mention 读写失败 ~/test.txt disk42s1"
-    report.events = [.init(time: Date(), source: "app", level: "error", message: DiagnosticEvents.sanitize(example))]
-    let draft = FeedbackDraft(report: report)
-    try checkForm(draft, report)
-    #expect(!draft.isExcerpt)
-    #expect(draft.preview == report.text)
-    #expect(draft.preview.contains("HFS+ 50% &title=foo #?"))
-    #expect(!draft.preview.contains("Hidden"))
-    #expect(!draft.preview.contains("disk42s1"))
-}
-
-@Test func unavailableOrEmptyLogStillExplainsTheAbsence() throws {
-    for events: [DiagnosticEvents.Line]? in [nil, []] {
-        var report = fixture()
-        report.events = events
-        report.eventsNote = events == nil ? "unavailable" : "empty"
-        let draft = FeedbackDraft(report: report)
-        try checkForm(draft, report)
-        #expect(draft.preview.contains(report.eventsNote!))
+    report.events = (1...300).map { i in
+        .init(time: Date(timeIntervalSince1970: Double(i)), source: "helper", level: "error",
+              message: "QA-\(i)-" + String(repeating: "模拟日志 +#&", count: 36))
     }
+    return report
 }
 
-@Test func longFeedbackPreservesLatestFailureAndRecentActivity() throws {
-    var report = fixture()
-    let now = Date()
-    report.events = (0..<300).map { i in
-        .init(time: now.addingTimeInterval(Double(i)), source: "helper", level: i == 100 ? "fault" : "notice",
-              message: "event-\(i) " + String(repeating: "🧪", count: 390))
-    }
+@Test func fullReportRoundTrip() throws {
+    let report = longReport()
     let draft = FeedbackDraft(report: report)
-    try checkForm(draft, report)
-    #expect(draft.isExcerpt)
-    #expect(draft.preview.contains("event-100 "))
-    #expect(draft.preview.contains("event-299 "))
-    #expect(!draft.preview.contains("event-0 "))
-    #expect(draft.fullText.contains("event-0 "))
+    #expect(draft.text == report.text)
+    #expect(draft.text.utf8.count > 6000)
+    let value = try #require(FeedbackSubmission(message: " 读写失败 \n", attach: true, draft: draft))
+    let req = try value.request()
+    #expect(req.httpMethod == "POST")
+    #expect(req.url?.absoluteString == "https://qisw.top/volisle/feedback/v1/reports")
+    let decoded = try JSONDecoder().decode(FeedbackSubmission.self, from: #require(req.httpBody))
+    #expect(decoded.message == "读写失败")
+    #expect(decoded.diagnostics == report.text)
+    #expect(decoded.id.count == 32)
 }
 
-@Test func encodedLimitIncludesFormOverhead() throws {
+@Test func feedbackSanitizesBeforePreviewAndSend() throws {
     var report = fixture()
-    report.eventsNote = "磁盘 + &"
-    // Pad an ordinary event, leaving the status note unchanged in the excerpt.
-    let time = Date()
-    report.events = [.init(time: time, source: "app", level: "notice", message: "sample")]
-    let padding = 6000 - FeedbackDraft(report: report).url.absoluteString.utf8.count
-    try #require(padding > 0)
-    report.events = [.init(time: time, source: "app", level: "notice", message: "sample" + String(repeating: "a", count: padding))]
-    let exact = FeedbackDraft(report: report)
-    #expect(!exact.isExcerpt)
-    #expect(exact.url.absoluteString.utf8.count == 6000)
-    report.events = [.init(time: time, source: "app", level: "notice", message: "sample" + String(repeating: "a", count: padding + 1))]
-    let over = FeedbackDraft(report: report)
-    #expect(over.isExcerpt)
-    try checkForm(over, report)
-}
-
-@Test func excerptPreservesEarlierRefusalAndLatestTimeoutTogether() throws {
-    var report = fixture()
-    func line(_ message: String, _ source: String = "helper") -> DiagnosticEvents.Line {
-        .init(time: Date(timeIntervalSince1970: 100), source: source,
-              level: source == "helper" ? "error" : "notice", message: message)
-    }
-    let noise = (0..<120).map { line("activity-\($0) " + String(repeating: "🧪", count: 30), "app") }
-    var lines = [line("inconsistent record 42: record unreadable"), line("归类=ntfsDirty"),
-                 line("com.apple.extensionKit.errorDomain error 2")]
-    lines += noise
-    lines += [line("NTFS mount: begin"), line("FSKit stage=inspect", "extension"),
-              line("NTFS mount: timeout elapsedMs=45002"), line("归类=mountTimedOut"),
-              line("NTFS mount: restoreCompleted")]
-    lines += noise
-    report.events = lines
+    report.events = [.init(time: Date(), source: "app", level: "error",
+        message: "~/test.txt /Volumes/Work disk42s1 test@example.com 123456-123456-123456-123456-123456-123456-123456-123456")]
     let draft = FeedbackDraft(report: report)
-    try checkForm(draft, report)
-    #expect(draft.isExcerpt)
-    for value in ["record unreadable", "ntfsDirty", "extensionKit.errorDomain", "NTFS mount: begin",
-                  "stage=inspect", "elapsedMs=45002", "mountTimedOut", "restoreCompleted", "activity-119"] {
-        #expect(draft.preview.contains(value))
+    let submission = try #require(FeedbackSubmission(message: "test", attach: true, draft: draft))
+    for word in ["Hidden","Work","disk42","example.com","123456-","private"] {
+        #expect(!draft.text.contains(word))
+    }
+    #expect(submission.diagnostics == draft.text)
+    #expect(!draft.logsUnavailable)
+    #expect(FeedbackDraft(report: fixture()).logsUnavailable)
+}
+
+@Test func feedbackOptOutOmitsReportAndMetadata() throws {
+    let item = try #require(FeedbackSubmission(message: "hi", attach: false, draft: FeedbackDraft(report: longReport())))
+    let data = try #require(item.request().httpBody)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String:String])
+    #expect(fields == ["id":item.id, "message":"hi"])
+    #expect(FeedbackSubmission(message: "hi", attach: true, draft: nil) == nil)
+    #expect(FeedbackSubmission(message: "   \n", attach: false, draft: nil) == nil)
+    #expect(FeedbackSubmission(message: String(repeating:"文",count:4001), attach: false, draft:nil) == nil)
+}
+
+@Test func retriesOnlyReuseIdenticalSubmission() throws {
+    let draft = FeedbackDraft(report: fixture())
+    let first = try #require(FeedbackSubmission(message: "hi", attach: true, draft: draft))
+    #expect(FeedbackSubmission(message: "hi", attach: true, draft: draft, retry: first) == first)
+    #expect(FeedbackSubmission(message: "hi", attach: false, draft: draft, retry: first)?.id != first.id)
+    #expect(FeedbackSubmission(message: "changed", attach: true, draft: draft, retry: first)?.id != first.id)
+}
+
+@Test func feedbackRequiresMatchingReceipt() throws {
+    let item = try #require(FeedbackSubmission(message: "hi", attach: false, draft: nil))
+    let url = try #require(item.request().url)
+    func response(_ code: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
+    }
+    let data = try JSONEncoder().encode(["id":item.id])
+    try item.validate(data, response(201))
+    #expect(throws: FeedbackSubmission.Failure.self) { try item.validate(Data("{}".utf8), response(201)) }
+    #expect(throws: FeedbackSubmission.Failure.self) { try item.validate(Data(#"{"id":"unrelated"}"#.utf8), response(201)) }
+    for code in [200,307,403,409,413,429,500,503] {
+        #expect(throws: FeedbackSubmission.Failure.self) { try item.validate(data, response(code)) }
     }
 }
