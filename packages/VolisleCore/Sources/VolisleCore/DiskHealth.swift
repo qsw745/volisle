@@ -18,6 +18,8 @@ public struct DiskErrorSummary: Codable, Sendable, Equatable {
 public enum DiskHealth {
     public static let window: TimeInterval = 24 * 3600
 
+    static let predicate = #"senderImagePath CONTAINS "IOSCSI" AND eventMessage CONTAINS "I/O error""#
+
     /// The errors of the disk with this model (as in Disk Arbitration's device
     /// model) since `start`. Nil when the system log cannot be read.
     public static func collect(model: String, since start: Date) async -> DiskErrorSummary? {
@@ -29,27 +31,10 @@ public enum DiskHealth {
     public static func collect(models: [String], since start: Date, timeout: TimeInterval = 30) async -> [DiskErrorSummary?]? {
         let models = models.map { $0.trimmingCharacters(in: .whitespaces) }
         guard models.contains(where: { !$0.isEmpty }) else { return models.map { _ in nil } }
-        return await Task.detached(priority: .userInitiated) { () -> [DiskErrorSummary?]? in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-            // The storage drivers' own messages: filtering by sender is quick (about
-            // 4 s for a day), by all kernel messages over a minute. The model is
-            // matched below, never placed in the predicate.
-            process.arguments = ["show", "--style", "ndjson", "--start", DiagnosticEvents.startArgument(start),
-                                 "--predicate", #"senderImagePath CONTAINS "IOSCSI" AND eventMessage CONTAINS "I/O error""#]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            do { try process.run() } catch { return nil }
-            let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            deadline.cancel()
-            guard process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
-            let found = events(data)
-            return models.map { $0.isEmpty ? nil : summarize(found, model: $0) }
-        }.value
+        guard let data = await DiagnosticEvents.readLog(since: start, predicate: predicate, timeout: timeout),
+              !Task.isCancelled else { return nil }
+        let found = events(data)
+        return models.map { $0.isEmpty ? nil : summarize(found, model: $0) }
     }
 
     static func events(_ data: Data) -> [(time: Date, message: String)] {

@@ -14,7 +14,6 @@ struct MainView: View {
     var bitLocker: BitLockerController
     var refreshRuntime: () async -> Void
     @AppStorage(DiskListPreference.key) private var showOtherFileSystems = true
-    @State private var otherDisksExpanded = false
     @State private var showSetup = false
     @State private var setupOffered = false
     @State private var showMoveToApplications = false
@@ -60,7 +59,7 @@ struct MainView: View {
     private var diskList: DiskListPresentation {
         DiskListPresentation(discovery.listedVolumes(bitLocker: bitLocker), showOthers: showOtherFileSystems)
     }
-    private var volumes: [VolumeSnapshot] { diskList.visible(expanded: otherDisksExpanded) }
+    private var volumes: [VolumeSnapshot] { diskList.visible }
     /// Partitions macOS could not read that may be BitLocker; asked again when the helper connects.
     private var bitLockerCandidates: [String] {
         discovery.volumes.filter(\.isUnrecognizedWindows).map { $0.identity.connection.uuidString } + [String(describing: helperService.state), "\(showErase)"]
@@ -182,33 +181,11 @@ struct MainView: View {
         // reveal animation swaps the sidebar content in abruptly at the end.
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: $selection) {
-                let list = diskList
-                let groups = Dictionary(grouping: list.primary, by: \.deviceGroup)
+                let groups = Dictionary(grouping: volumes, by: \.deviceGroup)
                 ForEach(groups.keys.sorted(), id: \.self) { group in
                     let members = groups[group] ?? []
                     Section(members.first?.deviceName ?? String(localized: "外接设备")) {
                         ForEach(members) { volume in diskRow(volume) }
-                    }
-                }
-                if !list.others.isEmpty {
-                    Button {
-                        otherDisksExpanded.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: otherDisksExpanded ? "chevron.down" : "chevron.right")
-                                .frame(width: 12).accessibilityHidden(true)
-                            Text("其他磁盘（\(list.others.count)）")
-                        }
-                        .readingFont(.callout, weight: .medium)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(otherDisksExpanded ? Text("已展开") : Text("已折叠"))
-                    if otherDisksExpanded {
-                        ForEach(list.others) { volume in diskRow(volume) }
                     }
                 }
             }
@@ -305,16 +282,13 @@ struct MainView: View {
                        // Every disk being written has its own button, not only the one the bar speaks for.
                        restoreReadOnly: ownCycle?.canRecover == true && ownCycle?.requiresRestart == false && ownCycle?.operation?.phase == .writeMounted
                             ? { Task { if let ownCycle { await mountCycle.recover(ownCycle) } } } : nil)
-                } else if discovery.error == nil && diskList.onlyHidden && !otherDisksExpanded {
+                } else if discovery.error == nil && diskList.onlyHidden {
                     ContentUnavailableView {
                         Label("未发现 NTFS 磁盘", systemImage: "externaldrive")
                     } description: {
-                        Text("已检测到 \(diskList.others.count) 个其他格式的外接磁盘，当前已隐藏。")
+                        Text("其他格式的磁盘已隐藏，可在“设置 → 通用”中开启显示。")
                     } actions: {
-                        Button("查看其他磁盘") {
-                            otherDisksExpanded = true
-                            selection = diskList.others.first?.id
-                        }
+                        SettingsLink { Text("打开设置") }
                     }
                 } else {
                     ContentUnavailableView {
@@ -412,11 +386,7 @@ struct MainView: View {
             }
         }
         .onDisappear {
-            otherDisksExpanded = false
             copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil)
-        }
-        .onChange(of: diskList.others.isEmpty) { _, empty in
-            if empty { otherDisksExpanded = false }
         }
         .sheet(isPresented: $photos.showingPicker, onDismiss: { photos.finishSelection(nil) }) {
             PhotoExportPickerSheet(complete: photos.finishSelection)

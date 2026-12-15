@@ -31,7 +31,7 @@ struct DiskCheckView: View {
             .sheetForm()
             .frame(maxHeight: 600)
         } buttons: {
-            Button("导出诊断…") { diagnostics = diagnosticsReport() }
+            Button("查看诊断…") { diagnostics = diagnosticsReport() }
             Spacer()
             Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
         }
@@ -96,7 +96,7 @@ struct DiskCheckView: View {
         case .retry: String(localized: "重试")
         case .checkOnMac: String(localized: "在 Mac 上检查…")
         case .recoverOnMac: String(localized: "在 Mac 上恢复…")
-        case .exportDiagnostics: String(localized: "导出诊断…")
+        case .exportDiagnostics: String(localized: "查看诊断…")
         }
     }
 }
@@ -108,7 +108,7 @@ extension DiagnosticReport {
         DiagnosticReport(volumes: discovery.volumes, diskServiceRunning: discovery.isRunning, engine: engineStatus.capability,
                          lastOperation: mountCycle.latestOperation, lastRefusal: mountCycle.lastRefusal,
                          helper: .init(state: "\(helperService.state)", fullDiskAccess: helperService.fullDiskAccess,
-                                       packageVerified: helperService.packageVerified, launchd: HelperLaunchdState.read()),
+                                       packageVerified: helperService.packageVerified),
                          automaticWrite: autoMount.preferences.automaticEnabled, history: OperationHistory.entries())
     }
 }

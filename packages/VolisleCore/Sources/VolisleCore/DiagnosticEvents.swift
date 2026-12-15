@@ -26,23 +26,48 @@ public enum DiagnosticEvents {
     /// Reads the system log with `log show`, which an administrator account may
     /// do for its own apps. Nil when it cannot (another account type, a timeout).
     public static func collect(since start: Date, timeout: TimeInterval = 30) async -> [Line]? {
-        await Task.detached(priority: .userInitiated) { () -> [Line]? in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-            process.arguments = ["show", "--style", "ndjson", "--start", startArgument(start), "--predicate", predicate]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        await collect(models: [], since: start, timeout: timeout)?.lines
+    }
+
+    struct Recent: Sendable {
+        let lines: [Line]
+        let errors: [DiskErrorSummary?]?
+    }
+
+    /// Scan the same 24 h window once for both parts of the report.
+    static func collect(models: [String], since start: Date, timeout: TimeInterval = 30) async -> Recent? {
+        let models = models.map { $0.trimmingCharacters(in: .whitespaces) }
+        let query = models.contains { !$0.isEmpty } ? "(\(predicate)) OR (\(DiskHealth.predicate))" : predicate
+        guard let data = await readLog(since: start, predicate: query, timeout: timeout),
+              !Task.isCancelled else { return nil }
+        return parse(data, models: models)
+    }
+
+    static func readLog(since start: Date, predicate: String, timeout: TimeInterval) async -> Data? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+        process.arguments = ["show", "--style", "ndjson", "--start", startArgument(start), "--predicate", predicate]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let worker = Task.detached(priority: .userInitiated) { () -> Data? in
+            guard !Task.isCancelled else { return nil }
             do { try process.run() } catch { return nil }
             let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
-            // Read to the end before waiting: a full pipe would stop the tool.
+            if Task.isCancelled && process.isRunning { process.terminate() }
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             deadline.cancel()
-            guard process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
-            return parse(data)
-        }.value
+            guard !Task.isCancelled, process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
+            return data
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+            if process.isRunning { process.terminate() }
+        }
     }
 
     static func startArgument(_ date: Date) -> String {
@@ -54,6 +79,11 @@ public enum DiagnosticEvents {
 
     /// One JSON object per line; only lines from Volisle's own processes count.
     static func parse(_ data: Data) -> [Line] {
+        parse(data, models: []).lines
+    }
+
+    static func parse(_ data: Data, models: [String]) -> Recent {
+        var io: [(time: Date, message: String)] = []
         let stamps = DateFormatter()
         stamps.locale = Locale(identifier: "en_US_POSIX")
         stamps.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSSZ"
@@ -61,20 +91,30 @@ public enum DiagnosticEvents {
         for raw in data.split(separator: UInt8(ascii: "\n")) {
             guard let object = try? JSONSerialization.jsonObject(with: Data(raw)) as? [String: Any],
                   let message = object["eventMessage"] as? String,
-                  let path = object["processImagePath"] as? String,
-                  let source = sources[(path as NSString).lastPathComponent],
-                  let stamp = object["timestamp"] as? String, let time = stamps.date(from: stamp) else { continue }
+                  let stamp = object["timestamp"] as? String else { continue }
+            // Never copy driver messages (which include the model) into the app log.
+            if let sender = object["senderImagePath"] as? String, sender.contains("IOSCSI") {
+                if message.contains("I/O error"), let time = stamps.date(from: stamp) {
+                    io.append((time, message))
+                }
+                continue
+            }
+            guard let path = object["processImagePath"] as? String,
+                  let source = sources[(path as NSString).lastPathComponent] else { continue }
             let level = ["Error": "error", "Fault": "fault"][object["messageType"] as? String ?? ""] ?? "notice"
-            guard level != "notice" || !routine(message) else { continue }
+            guard level != "notice" || !routine(message), let time = stamps.date(from: stamp) else { continue }
             let line = Line(time: time, source: source, level: level, message: sanitize(message))
             // A line repeated back to back is one line with a count.
             if let last = lines.last, last.source == line.source, last.level == line.level, last.message == line.message {
                 lines[lines.count - 1].repeats = (last.repeats ?? 1) + 1
             } else {
+                if lines.count == 2 * limit { lines.removeFirst(limit) }
                 lines.append(line)
             }
         }
-        return Array(lines.suffix(limit))
+        return Recent(lines: Array(lines.suffix(limit)), errors: models.isEmpty ? nil : models.map {
+            $0.isEmpty ? nil : DiskHealth.summarize(io, model: $0)
+        })
     }
 
     /// Said on every operation and telling nothing: left out so the lines that matter stand out.
@@ -86,8 +126,8 @@ public enum DiagnosticEvents {
     /// Paths, quoted names, UUIDs, hexadecimal identifiers (volume serials,
     /// hashes), disk numbers and addresses go; numbers that tell what happened
     /// (offsets, counts, error codes) stay.
-    public static func sanitize(_ message: String) -> String {
-        let rules: [(String, String)] = [
+    private static let rules: [(NSRegularExpression, String)] = {
+        let patterns: [(String, String)] = [
             (#"(?i)volisle-bde=[^,\s]+"#, "volisle-bde=…"),
             (#"(?<![0-9])(?:[0-9]{6}[ \t-]*){7}[0-9]{6}(?![0-9])"#, "<key>"),
             (#"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])"#, "<id>"),
@@ -98,9 +138,13 @@ public enum DiagnosticEvents {
             (#"\b(?:r?disk)[0-9]+(?:s[0-9]+)?\b"#, "disk*"),
             (#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, "<email>"),
         ]
+        return patterns.map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+    }()
+
+    public static func sanitize(_ message: String) -> String {
         var text = message
         for (pattern, replacement) in rules {
-            text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+            text = pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: replacement)
         }
         return String(text.prefix(400))
     }

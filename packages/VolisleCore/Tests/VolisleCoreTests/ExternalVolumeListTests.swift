@@ -62,7 +62,7 @@ struct ExternalVolumeListTests {
 }
 
 extension ExternalVolumeListTests {
-    @Test func collapsedListKeepsAllNTFSAndConfirmedBitLocker() throws {
+    @Test func filteredListKeepsAllNTFSAndConfirmedBitLocker() throws {
         let driver = try #require(ForeignNTFSDriver.detect(volumeKind: "xntfs", mountedType: "xntfs",
                                                            mediaContent: nil, legacyFilesystemBundles: []))
         let foreign = volume("xntfs", driver: driver)
@@ -70,28 +70,24 @@ extension ExternalVolumeListTests {
         let locked = volume(VolumeSnapshot.unrecognizedWindowsKind, state: .unmounted)
         let exfat = volume("exfat"), apfs = volume("apfs")
         let all = [exfat, ntfs, foreign, apfs, locked]
-        let collapsed = DiskListPresentation(all, showOthers: false)
-        #expect(!collapsed.onlyHidden)
-        #expect(collapsed.visible(expanded: false) == [ntfs, foreign, locked])
-        #expect(collapsed.others == [exfat, apfs])
-        #expect(collapsed.visible(expanded: true) == [ntfs, foreign, locked, exfat, apfs])
-        let shown = DiskListPresentation(all, showOthers: true)
-        #expect(shown.primary == all)
-        #expect(shown.others.isEmpty)
-        #expect(shown.visible(expanded: true) == all)
+        let filtered = DiskListPresentation(all, showOthers: false)
+        #expect(!filtered.onlyHidden)
+        #expect(filtered.visible == [ntfs, foreign, locked])
+        #expect(DiskListPresentation(all, showOthers: true).visible == all)
+        #expect(DiskListPresentation(all, showOthers: false).visible == filtered.visible)
     }
 
     @Test func hiddenNativeVolumesDifferFromDisconnectedDisks() {
         let native = [volume("msdos", fat32: true), volume("exfat", state: .readOnly)]
         let list = DiskListPresentation(native, showOthers: false)
         #expect(list.onlyHidden)
-        #expect(list.visible(expanded: false).isEmpty)
-        #expect(list.visible(expanded: true) == native)
+        #expect(list.visible.isEmpty)
+        #expect(DiskListPresentation(native, showOthers: true).visible == native)
         #expect(!DiskListPresentation(native, showOthers: true).onlyHidden)
         for show in [false, true] {
             let empty = DiskListPresentation([], showOthers: show)
             #expect(!empty.onlyHidden)
-            #expect(empty.visible(expanded: true).isEmpty)
+            #expect(empty.visible.isEmpty)
         }
     }
 
@@ -110,7 +106,7 @@ extension ExternalVolumeListTests {
         #expect(!defaults.bool(forKey: DiskListPreference.key))
     }
 
-    @Test func upgradeDefaultsToCollapsedOnce() throws {
+    @Test func upgradeDefaultsToHiddenOnce() throws {
         let domain = "VolisleTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }

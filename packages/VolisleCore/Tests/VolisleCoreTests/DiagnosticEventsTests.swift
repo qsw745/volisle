@@ -105,3 +105,37 @@ func bitLockerMountDiagnosticsRedaction() {
         #expect(line == status + " volisle-bde=… <key> <id>")
     }
 }
+
+extension DiagnosticEventsTests {
+    @Test func combinedScanKeepsDiskModelsOutOfTheLog() throws {
+        let data = Data(#"""
+        {"timestamp":"2026-10-06 19:33:21.100000+0800","senderImagePath":"/x/IOSCSIBlockCommandsDevice","processImagePath":"/x/kernel","eventMessage":"[SecretModel] I/O error! Sense Data 0x03, 0x11"}
+        {"timestamp":"2026-10-06 19:33:22.100000+0800","senderImagePath":"/x/IOSCSIBlockCommandsDevice","processImagePath":"/x/kernel","eventMessage":"[SecretModel]: I/O error lba 0x11"}
+        {"timestamp":"2026-10-06 19:33:23.100000+0800","messageType":"Error","processImagePath":"/x/VolisleFS","eventMessage":"disk3s2 /Volumes/private"}
+        {"timestamp":"2026-10-06 19:33:24.100000+0800","processImagePath":"/x/other","eventMessage":"[SecretModel] I/O error! Sense Data 0x03"}
+        """#.utf8)
+        let result = DiagnosticEvents.parse(data, models: ["Other", "", "SecretModel"])
+        #expect(result.lines.count == 1)
+        #expect(result.lines.first?.message == "disk* <路径>")
+        let errors = try #require(result.errors)
+        #expect(errors.count == 3)
+        #expect(errors[0]?.isEmpty == true && errors[1] == nil)
+        #expect(errors[2]?.medium == 1 && errors[2]?.places == 1)
+        #expect(DiagnosticEvents.parse(data, models: []).errors == nil)
+        #expect(result.lines == DiagnosticEvents.parse(data))
+    }
+
+    @Test func largeLogKeepsTheNewestDistinctLinesAndTheirCounts() throws {
+        func entry(_ n: Int) -> String {
+            #"{"timestamp":"2026-10-06 19:33:21.100000+0800","messageType":"Fault","processImagePath":"/x/Volisle","eventMessage":"event \#(n)"}"#
+        }
+        let count = DiagnosticEvents.limit * 4
+        let data = Data(((0...count).map(entry) + [entry(count)]).joined(separator: "\n").utf8)
+        let events = DiagnosticEvents.parse(data)
+        #expect(events.count == DiagnosticEvents.limit)
+        #expect(events.first?.message == "event \(count - DiagnosticEvents.limit + 1)")
+        #expect(events.last?.message == "event \(count)")
+        #expect(events.last?.repeats == 2)
+        #expect(events.last?.level == "fault")
+    }
+}

@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.19 · December 14, 2026</h2><ul>
+<li>Settings now groups related controls and descriptions. General shows how to find disks with other formats when they are hidden.</li>
+<li>Switch between light and dark modes in Appearance. Use the slider or the minus and plus buttons to adjust text in one-point steps. Click the size to choose a preset.</li>
+<li>Permissions &amp; Extensions shows the NTFS engine status at a glance. Updates shows your installed version and reflects whether automatic checks are on.</li>
+<li>Find help, feedback and diagnostic reports in Support. Your existing font and disk preferences are preserved.</li>
+</ul>
 <h2>0.9.18 · December 14, 2026</h2><ul>
 <li>Choose a font and weight in Settings → Appearance. Adjust text from 12 to 20 pt in one-point steps. The default is PingFang SC Medium at 16 pt. Press ⌘0 to reset the size.</li>
 <li>The sidebar and menu bar can show external exFAT, FAT32 and APFS volumes. New installations show them by default. After upgrading, expand Other Disks or turn them on in Settings → General.</li>

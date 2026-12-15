@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.19 · 2026 年 12 月 14 日</h2><ul>
+<li>精简设置页面，常用选项和说明放在一起。通用页会根据开关状态提示如何查看其他格式的磁盘。</li>
+<li>在“外观”中可直接切换浅色和深色。拖动滑杆或点加减号可逐磅调整字号，点字号数值仍可选择四档预设。</li>
+<li>“权限与扩展”直接显示 NTFS 引擎状态。“更新”显示当前版本，关闭自动检查后提示同步变化。</li>
+<li>在“支持”中更容易找到帮助、反馈和诊断报告。原有字体和磁盘偏好会保留。</li>
+</ul>
 <h2>0.9.18 · 2026 年 12 月 14 日</h2><ul>
 <li>在“设置 → 外观”里选择字体和字重，字号可从 12 到 20 磅逐磅调整。默认使用苹方、16 磅、适中字重，按 ⌘0 可恢复默认字号。</li>
 <li>侧栏和菜单栏可显示 exFAT、FAT32、APFS 等外接磁盘。新安装默认显示，升级用户可展开“其他磁盘”查看，或在“设置 → 通用”中开启常显。</li>

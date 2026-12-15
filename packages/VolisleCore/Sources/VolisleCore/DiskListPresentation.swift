@@ -16,19 +16,13 @@ public enum DiskListPreference {
 }
 
 /// Input has already passed discovery's visibility and BitLocker checks.
-/// Both destinations use the same partition. Expansion belongs to the window.
+/// Filter only presentation. Eject warnings and diagnostics still need all volumes.
 public struct DiskListPresentation {
-    public let primary: [VolumeSnapshot]
-    public let others: [VolumeSnapshot]
+    public let visible: [VolumeSnapshot]
+    public let onlyHidden: Bool
 
     public init(_ listed: [VolumeSnapshot], showOthers: Bool) {
-        primary = showOthers ? listed : listed.filter { !$0.isSystemManaged }
-        others = showOthers ? [] : listed.filter(\.isSystemManaged)
-    }
-
-    public var onlyHidden: Bool { primary.isEmpty && !others.isEmpty }
-
-    public func visible(expanded: Bool) -> [VolumeSnapshot] {
-        expanded ? primary + others : primary
+        visible = showOthers ? listed : listed.filter { !$0.isSystemManaged }
+        onlyHidden = visible.isEmpty && !listed.isEmpty
     }
 }

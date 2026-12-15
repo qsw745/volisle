@@ -21,7 +21,7 @@ public struct DiagnosticReport: Codable, Sendable {
     public let lastRefusal: OperationSummary?
     /// Model identifier and architecture of the Mac (no serial number).
     public let mac: String?
-    public let helper: HelperSummary?
+    public private(set) var helper: HelperSummary?
     public let automaticWrite: Bool?
     /// External volumes by position: kind, state and a size range only.
     public let volumes: [VolumeSummary]?
@@ -173,6 +173,25 @@ public struct DiagnosticReport: Codable, Sendable {
             .contains(value) ? value : "other"
     }
 
+    /// Keep process launches and formatting out of the UI snapshot path.
+    public func collectingLogs(models: [String]) async -> DiagnosticReport {
+        var full = self
+        async let service = HelperLaunchdState.read()
+        let recent = await DiagnosticEvents.collect(models: models, since: Date().addingTimeInterval(-DiagnosticEvents.window))
+        if let helper {
+            full.helper = .init(state: helper.state, fullDiskAccess: helper.fullDiskAccess,
+                                packageVerified: helper.packageVerified, launchd: await service)
+        }
+        full.diskErrors = recent?.errors
+        full.events = recent?.lines
+        if let recent {
+            full.eventsNote = recent.lines.isEmpty ? String(localized: "最近 24 小时没有运行记录。") : nil
+        } else {
+            full.eventsNote = String(localized: "无法读取运行记录，请确认账户权限或稍后重试。")
+        }
+        return full
+    }
+
     public func jsonData() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -254,29 +273,31 @@ public struct DiagnosticReport: Codable, Sendable {
             lines.append("")
             lines.append(String(localized: "—— 最近的磁盘操作（新的在前）——"))
             if history.isEmpty { lines.append(none) }
+            let stamp = Self.formatter(seconds: false)
             for item in history {
                 let parts = [item.purpose, item.phase, item.failure.map { "failure=" + $0 }, item.recoveryFailure.map { "recovery=" + $0 }]
-                lines.append(Self.stamp(item.time, seconds: false) + " " + parts.compactMap { $0 }.joined(separator: " · "))
+                lines.append(stamp.string(from: item.time) + " " + parts.compactMap { $0 }.joined(separator: " · "))
             }
         }
         if events != nil || eventsNote != nil {
             lines.append("")
             lines.append(String(localized: "—— 最近 24 小时的运行记录（已去掉路径、名称和标识）——"))
             if let eventsNote { lines.append(eventsNote) }
+            let stamp = Self.formatter(seconds: true)
             for event in events ?? [] {
                 let source = ["app": "App", "helper": String(localized: "后台"), "extension": String(localized: "扩展")][event.source] ?? event.source
                 let level = event.level == "notice" ? "" : " " + event.level.uppercased()
                 let repeats = event.repeats.map { " ×\($0)" } ?? ""
-                lines.append("\(Self.stamp(event.time, seconds: true)) [\(source)\(level)] \(event.message)\(repeats)")
+                lines.append("\(stamp.string(from: event.time)) [\(source)\(level)] \(event.message)\(repeats)")
             }
         }
         return lines
     }
 
-    private static func stamp(_ date: Date, seconds: Bool) -> String {
+    private static func formatter(seconds: Bool) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = seconds ? "MM-dd HH:mm:ss" : "MM-dd HH:mm"
-        return formatter.string(from: date)
+        return formatter
     }
 }

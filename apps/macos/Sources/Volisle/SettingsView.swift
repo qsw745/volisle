@@ -107,7 +107,7 @@ struct SettingsView: View {
             Toggle(isOn: $showOtherFileSystems) {
                 settingLabel("显示其他格式的磁盘", detail: showOtherFileSystems
                     ? "在侧栏和菜单栏中显示 exFAT、FAT32、APFS 等磁盘。"
-                    : "展开“其他磁盘”仍可查看这些磁盘。")
+                    : "侧栏和菜单栏只显示 NTFS 和 BitLocker 磁盘。")
             }
         }
         Section {
@@ -280,7 +280,7 @@ struct SettingsView: View {
             HStack {
                 actionLabel("诊断报告", icon: "waveform.path.ecg")
                 Spacer()
-                Button("导出诊断…") {
+                Button("查看诊断…") {
                     diagnostics = .init(report: .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle,
                                                           helperService: helperService, autoMount: autoMount),
                                         models: DiagnosticReport.diskModels(discovery.volumes))

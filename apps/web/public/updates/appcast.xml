@@ -1,22 +1,20 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.18</title><pubDate>Mon, 14 Dec 2026 11:08:06 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.18
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.19</title><pubDate>Mon, 14 Dec 2026 13:01:10 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.19
 
-· 在“设置 → 外观”里选择字体和字重，字号可从 12 到 20 磅逐磅调整。默认使用苹方、16 磅、适中字重，按 ⌘0 可恢复默认字号。
-· 侧栏和菜单栏可显示 exFAT、FAT32、APFS 等外接磁盘。新安装默认显示，升级用户可展开“其他磁盘”查看，或在“设置 → 通用”中开启常显。
-· 拷贝大量小文件时减少界面刷新。速度稳定后显示预计剩余时间，拷贝完成后刷新可用空间。
-· 修复关闭拷贝防休眠后 Mac 仍可能无法自动睡眠的问题。
-· 设置分为七类，减少重复的后台检查。磁盘操作会显示当前步骤，遇到错误时可查看和复制详情。
+· 精简设置页面，常用选项和说明放在一起。通用页会根据开关状态提示如何查看其他格式的磁盘。
+· 在“外观”中可直接切换浅色和深色。拖动滑杆或点加减号可逐磅调整字号，点字号数值仍可选择四档预设。
+· “权限与扩展”直接显示 NTFS 引擎状态。“更新”显示当前版本，关闭自动检查后提示同步变化。
+· 在“支持”中更容易找到帮助、反馈和诊断报告。原有字体和磁盘偏好会保留。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.18-104-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.18
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.19-105-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.19
 
-· Choose a font and weight in Settings → Appearance. Adjust text from 12 to 20 pt in one-point steps. The default is PingFang SC Medium at 16 pt. Press ⌘0 to reset the size.
-· The sidebar and menu bar can show external exFAT, FAT32 and APFS volumes. New installations show them by default. After upgrading, expand Other Disks or turn them on in Settings → General.
-· Copying many small files now requires fewer interface updates. Volisle estimates time remaining when a transfer rate is available and refreshes free space after copying.
-· Fixed an issue that could prevent your Mac from sleeping when the keep-awake option was off.
-· Settings are organized into seven categories with fewer repeated background checks. Disk operations show their current step, and you can view and copy error details.
+· Settings now groups related controls and descriptions. General shows how to find disks with other formats when they are hidden.
+· Switch between light and dark modes in Appearance. Use the slider or the minus and plus buttons to adjust text in one-point steps. Click the size to choose a preset.
+· Permissions &amp; Extensions shows the NTFS engine status at a glance. Updates shows your installed version and reflects whether automatic checks are on.
+· Find help, feedback and diagnostic reports in Support. Your existing font and disk preferences are preserved.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.18-104-source.tar.gz</description><sparkle:version>104</sparkle:version><sparkle:shortVersionString>0.9.18</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.18-104-universal.zip" length="12108174" type="application/octet-stream" sparkle:edSignature="XscBGBzeqapE3G4qjQmAQKjKFANVpksmvAkRKPfnRs9CFNQ+LubcE7Pb2Ll+sYy6mxubzbLCBYnwanJwoH2HDw==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: QFMCQf/7PUzU6XMDgvesutFITB6L65K80nOkFHhI7csbCviAknbGRlQzwO2BjcwJf0XA9wz4svGHEa/CfOGCBw==
-length: 2858
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.19-105-source.tar.gz</description><sparkle:version>105</sparkle:version><sparkle:shortVersionString>0.9.19</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.19-105-universal.zip" length="12162367" type="application/octet-stream" sparkle:edSignature="iNAtIdQNyJ21QeAgxI3IaZR5sDGSwW/5eYnjWfmWk1k3agdp0k2PXKIanxwgVHhhDKkkcKO1YQs7QnWGe6mKAg==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: QDYPumA1eDlDqvVunXgQ4+WM/YgKQPBWI9c3JWR4y9Sk+ntd4L/y7ZVLpj17cytqAH5wzXyL6Rs6RREh/4uRAQ==
+length: 2436
 -->

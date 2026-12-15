@@ -167,7 +167,8 @@ struct DiskMenu: View {
         let volumes = discovery.listedVolumes(bitLocker: bitLocker)
         let list = DiskListPresentation(volumes, showOthers: showOtherFileSystems)
         if volumes.isEmpty { Text("未连接外接磁盘") }
-        ForEach(list.primary) { volume in
+        if list.onlyHidden { Text("未发现 NTFS 磁盘") }
+        ForEach(list.visible) { volume in
             if bitLocker.isBitLocker(volume) {
                 Button("BitLocker · \(volume.name)") {
                     selection = volume.id
@@ -176,11 +177,6 @@ struct DiskMenu: View {
                 }
             } else {
                 volumeMenu(volume)
-            }
-        }
-        if !list.others.isEmpty {
-            Menu("其他磁盘（\(list.others.count)）") {
-                ForEach(list.others) { volume in volumeMenu(volume) }
             }
         }
         if mountCycle.needsAttention {
