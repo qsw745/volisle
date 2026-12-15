@@ -1,8 +1,8 @@
 # 盘屿官网版的 Homebrew 安装配置，发布到 qsw745/homebrew-volisle。
 # version 与 sha256 由 scripts/release/update-homebrew-tap.py 在每次发布时改写，不要手改。
 cask "volisle" do
-  version "0.9.21"
-  sha256 "3f497ad37014215230bd2f768813173aaf78fe2f23d7b121515c7bf61f37e1ea"
+  version "0.9.23"
+  sha256 "70d81b9d9ef78b7fb42dce15a6bb8b818f99ad1dfea1b73ab9a4fcf3168cc88d"
 
   url "https://qisw.top/volisle/downloads/Volisle-#{version}-universal.dmg"
   name "Volisle"

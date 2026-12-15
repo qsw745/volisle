@@ -36,20 +36,30 @@ public enum DiskReadiness {
         public var writable: Bool
         /// The last refusal of writing for this disk.
         public var lastFailure: HelperDiskFailure?
+        public var previousUnreadableRecord: Bool
+        public var skippedAfterTimeout: Bool
         /// What the disk reported to macOS lately (read from the system log, which takes a moment).
         public var diskErrors: DiskErrors = .notChecked
         public init(helper: HelperServiceController.State, helperError: String? = nil, fullDiskAccess: Bool?,
                     extensionAvailable: Bool, extensionReason: String, isNTFS: Bool, isUnrecognizedWindows: Bool = false,
                     foreignDriver: ForeignNTFSDriver? = nil, mountState: MountState = .unknown,
                     designRefusal: String? = nil, writeHolder: String? = nil, writable: Bool, lastFailure: HelperDiskFailure? = nil,
-                    diskErrors: DiskErrors = .notChecked) {
+                    diskErrors: DiskErrors = .notChecked, previousUnreadableRecord: Bool = false,
+                    skippedAfterTimeout: Bool = false) {
             self.helper = helper; self.helperError = helperError; self.fullDiskAccess = fullDiskAccess
             self.extensionAvailable = extensionAvailable; self.extensionReason = extensionReason
             self.isNTFS = isNTFS; self.isUnrecognizedWindows = isUnrecognizedWindows
             self.foreignDriver = foreignDriver; self.mountState = mountState; self.designRefusal = designRefusal
             self.writeHolder = writeHolder; self.writable = writable; self.lastFailure = lastFailure
             self.diskErrors = diskErrors
+            self.previousUnreadableRecord = previousUnreadableRecord
+            self.skippedAfterTimeout = skippedAfterTimeout
         }
+    }
+
+    public static var disconnected: Item {
+        .init(id: "disconnected", title: String(localized: "这块盘"),
+              status: .problem, detail: String(localized: "原来的分区已断开连接。请重新选择磁盘。"), action: nil)
     }
 
     public static func items(_ inputs: Inputs) -> [Item] {
@@ -154,6 +164,14 @@ public enum DiskReadiness {
         if let refusal = inputs.designRefusal {
             return .init(id: "disk", title: title, status: .problem, detail: refusal, action: nil)
         }
+        if inputs.isNTFS, !inputs.writable, inputs.previousUnreadableRecord {
+            return .init(id: "disk", title: title, status: .problem,
+                         detail: CheckMarkerRefusal.unreadableMessage, action: nil)
+        }
+        if inputs.isNTFS, !inputs.writable, inputs.mountState == .readOnly {
+            return .init(id: "disk", title: title, status: .note,
+                         detail: String(localized: "系统已只读挂载。请在访达中确认文件能否打开，能打开也不代表可以写入。"), action: nil)
+        }
         if inputs.isNTFS {
             return .init(id: "disk", title: title, status: .ok, detail: String(localized: "通过 USB 连接的 NTFS 分区，可以开启读写。"), action: nil)
         }
@@ -170,9 +188,20 @@ public enum DiskReadiness {
             return .init(id: "result", title: title, status: .ok, detail: String(localized: "已开启，可以读写。"), action: nil)
         }
         if let failure = inputs.lastFailure {
-            return .init(id: "result", title: title, status: .problem,
-                         detail: String(localized: "上次没有成功：") + (failure.errorDescription ?? failure.rawValue),
-                         action: action(for: failure))
+            let action = action(for: failure)
+            // Do not suggest retrying or modifying a disk with unresolved
+            // prerequisites, I/O errors or a failed file-record check.
+            let suppress = blocked && (action == .retry || action == .checkOnMac || action == .recoverOnMac)
+            let detail: String
+            if failure == .mountTimedOut && inputs.skippedAfterTimeout {
+                detail = String(localized: "上次开启读写超时，已跳过自动重试，保留只读挂载。请先备份能读取的重要文件，并提交反馈。")
+            } else if suppress {
+                detail = String(localized: "请先处理上面的问题，暂时不要重复尝试读写或修复。")
+            } else {
+                detail = String(localized: "上次没有成功：") + (failure.errorDescription ?? failure.rawValue)
+            }
+            return .init(id: "result", title: title, status: .problem, detail: detail,
+                         action: suppress ? .exportDiagnostics : action)
         }
         return .init(id: "result", title: title, status: .note,
                      detail: blocked ? String(localized: "先处理上面的问题。") : String(localized: "还没有为这块盘开启读写。"),

@@ -111,9 +111,9 @@ public enum HelperDiskFailure: String, Codable, Sendable, LocalizedError {
     case markHalfWritten
     public var errorDescription: String? {
         switch self {
-        case .extensionUnavailable: String(localized: "macOS 未能加载或调用盘屿的文件系统扩展。请在“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”确认已开启“盘屿 NTFS”。若已开启，请在盘屿设置中导出诊断。")
-        case .mountTimedOut: String(localized: "挂载超时，未能确认读写已开启。请勿直接拔盘，等磁盘状态核验结束后再安全推出。若反复超时，请导出诊断。")
-        case .mountFailed: String(localized: "盘屿没能以读写方式挂载这块盘。请点“读写不了？检查一下”。若问题仍在，请在设置 → 支持中导出诊断。")
+        case .extensionUnavailable: String(localized: "macOS 未能调用盘屿的文件系统扩展。请在“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”确认已开启“盘屿 NTFS”。如果已经开启，请提交反馈并附带诊断。")
+        case .mountTimedOut: String(localized: "开启读写超时，写入状态尚未确认。请保持连接，等核验完成后再安全推出。若反复超时，请提交反馈并附带诊断。")
+        case .mountFailed: String(localized: "盘屿没能以读写方式挂载这块盘。请点“读写不了？检查一下”。若问题仍在，请提交反馈并附带诊断。")
         case .writeNotEnabled: String(localized: "盘屿的文件系统扩展没有为这块盘开启写入，磁盘保持只读，数据不受影响。请确认磁盘或读卡器的写保护开关没有锁上；如果这块盘上次写入时被直接拔掉，请接回 Windows 打开一次，安全弹出后再插回。")
         case .interruptedWriteUnverified: String(localized: "这块盘上次读写时被直接断开。插回后盘屿要先把盘恢复到断开前的一致状态，但恢复前的安全核对没有通过，为保护数据保持只读，没有做任何修改。盘里的文件仍可只读打开和拷出。请在设置 → 支持中导出诊断并反馈；急用时可以接回 Windows 检查磁盘（属性 → 工具 → 检查），安全弹出后再插回。")
         case .interruptedWriteRetry: String(localized: "这块盘上次读写时被直接断开，盘屿这次没能完成恢复，磁盘保持只读，数据不受影响。请拔下后重新插入再试；仍然出现时，请在设置 → 支持中导出诊断并反馈。")

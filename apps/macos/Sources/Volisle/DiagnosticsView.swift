@@ -9,13 +9,17 @@ struct DiagnosticPresentation: Identifiable {
     /// External volumes' device models, in the report's order: to look up the
     /// errors their disks reported (the models themselves are not exported).
     var models: [String] = []
+    // Kept in the app only. The feedback payload uses the report number.
+    var volumeNames: [String] = []
+    var focusedVolume: Int?
+    var fromDiskCheck = false
 }
 
 struct DiagnosticsView: View {
     private enum Page { case overview, log, report }
 
-    let base: DiagnosticReport
-    let models: [String]
+    let snapshot: DiagnosticPresentation
+    private var base: DiagnosticReport { snapshot.report }
     @Environment(\.dismiss) private var dismiss
     @State private var showingFeedback = false
     @State private var page = Page.overview
@@ -26,7 +30,6 @@ struct DiagnosticsView: View {
     @State private var search = ""
     @State private var errorsOnly = false
 
-    init(report: DiagnosticReport, models: [String] = []) { base = report; self.models = models }
 
     var body: some View {
         SheetScaffold(Text("诊断预览"),
@@ -95,10 +98,10 @@ struct DiagnosticsView: View {
         }
         .frame(width: 720)
         .sheet(isPresented: $showingFeedback) {
-            if let report { FeedbackView { report } }
+            if let report { FeedbackView(collected: report) { snapshot } }
         }
         .task {
-            let full = await base.collectingLogs(models: models)
+            let full = await base.collectingLogs(models: snapshot.models)
             guard !Task.isCancelled else { return }
             let text = await Task.detached(priority: .userInitiated) { full.text }.value
             guard !Task.isCancelled else { return }
@@ -118,6 +121,11 @@ struct DiagnosticsView: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 11) {
+                if let clues = report?.writeClues {
+                    Label(clues, systemImage: "clock.arrow.circlepath")
+                        .readingFont(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    Divider()
+                }
                 LabeledContent("磁盘服务") { status(base.diskServiceRunning, "已连接", "未连接") }
                 if let helper = base.helper {
                     LabeledContent("后台组件") { status(helper.state == "connected", "已连接", "未连接") }

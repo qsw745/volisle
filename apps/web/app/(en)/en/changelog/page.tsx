@@ -3,6 +3,17 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.23 · December 15, 2026</h2><ul>
+<li>Send feedback directly from “Can’t write? Check why”. Choose what happened and when it started. If you include diagnostics, you can also select the affected partition.</li>
+<li>Attach one screenshot and preview or remove it before sending. Hide personal information and keys first. Screenshots are not automatically redacted.</li>
+<li>Diagnostics shows write access for each NTFS partition and records where an attempt failed and whether Volisle restored read-only access.</li>
+<li>If a recent attempt to enable writing timed out and the partition is back in read-only mode, Volisle skips the automatic retry for this connection when you reopen the app. You can still enable writing manually.</li>
+</ul>
+<h2>0.9.22 · December 15, 2026</h2><ul>
+<li>Send feedback from Settings → Support or the diagnostics preview without a GitHub account. Copy the feedback ID after submission.</li>
+<li>Review the complete redacted report before sending or opt out. Feedback is private to the developer and retained for 90 days.</li>
+<li>Improved redaction of paths with spaces and authorization fields.</li>
+</ul>
 <h2>0.9.21 · December 15, 2026</h2><ul>
 <li>Preview and optionally include redacted diagnostics in the feedback form. Long logs prioritize key errors. You decide when to submit.</li>
 <li>Diagnostics distinguishes extension availability from the last read-write mount result. Mount stages are logged, and verbose errors are less likely to cause timeouts.</li>

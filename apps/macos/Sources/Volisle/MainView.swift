@@ -12,6 +12,7 @@ struct MainView: View {
     var helperService: HelperServiceController
     var copies: CopyQueue
     var bitLocker: BitLockerController
+    var checkWarnings: CheckWarningHistory
     var refreshRuntime: () async -> Void
     @AppStorage(DiskListPreference.key) private var showOtherFileSystems = true
     @State private var showSetup = false
@@ -30,8 +31,8 @@ struct MainView: View {
     @State private var markerTarget: CheckMarkerTarget?
     /// The disk whose read-write conditions are shown ("Can't write to this disk?").
     @State private var checkingDisk: VolumeSnapshot?
+    @State private var diskFeedback: DiagnosticPresentation?
     @State private var markerClearer = CheckMarkerClearer()
-    @State private var checkWarnings = CheckWarningHistory()
     /// "Recover on This Mac" for a disk Windows let go of without Safe Removal.
     @State private var windowsLog = WindowsLogRecoverer()
     @State private var windowsLogTarget: CheckMarkerTarget?
@@ -144,9 +145,8 @@ struct MainView: View {
     /// The last refused operation on this disk: its own session's, or the
     /// daemon's newest (which survives a relaunch).
     private func refusal(for volume: VolumeSnapshot) -> HelperMountOperation? {
-        ([mountCycle.session(for: volume)?.lastRefusal, mountCycle.lastRefusal].compactMap { $0 }).first {
-            $0.disk.bsdName == volume.bsdName && $0.disk.registryID == volume.identity.mediaRegistryID
-        }
+        guard let write = mountCycle.latestWrite(for: volume), write.phase == .finished, write.failure != nil else { return nil }
+        return write
     }
     private func markedNeedsCheck(_ volume: VolumeSnapshot) -> Bool {
         [.ntfsDirty, .markHalfWritten].contains(refusal(for: volume)?.failure)
@@ -271,6 +271,7 @@ struct MainView: View {
                        unpluggedFromWindows: unpluggedFromWindows(selected), recoverOnMac: { windowsLogTarget = checkTarget(for: selected) },
                        writeRefusal: DailyWriteAvailability.refusal(selected)?.errorDescription,
                        unreadableRecord: checkWarnings.contains(selected.identity),
+                       skippedAfterTimeout: autoMount.skippedAfterTimeout.contains(selected.identity.connection),
                        copyJobs: copies.jobs.filter { $0.plan.diskKey == selected.identity.resumeKey },
                        copies: copies, copyToDisk: { urls in startCopy(to: selected, sources: urls) }, choosingCopy: choosingCopy,
                        exportPhotos: { startPhotoExport(to: selected) },
@@ -278,6 +279,8 @@ struct MainView: View {
                        cancelPhotoPreparation: { copySelectionTask?.cancel() },
                        openCopiedFiles: { job in revealCopy(job, on: selected) },
                        checkDisk: { checkingDisk = selected },
+                       reportIssue: { diskFeedback = diagnosticSnapshot(for: selected) },
+                       lastWriteFailed: refusal(for: selected) != nil,
                        writeRecoveryMessage: ownCycleNeedsAttention ? ownCycle?.lastError : nil,
                        // Every disk being written has its own button, not only the one the bar speaks for.
                        restoreReadOnly: ownCycle?.canRecover == true && ownCycle?.requiresRestart == false && ownCycle?.operation?.phase == .writeMounted
@@ -412,7 +415,7 @@ struct MainView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in bitLocker.refreshMounts() }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in
             copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil)
-            showMoveToApplications = false; showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil
+            showMoveToApplications = false; showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil; diskFeedback = nil
             if !recovering { showRecovery = false }  // erasing closes itself when it is not working
             // Open confirmations hold a quit back as sheets do.
             writingVolume = nil; checkingVolume = nil; ejecting = nil; markerTarget = nil
@@ -494,12 +497,11 @@ struct MainView: View {
         .alert("检查完成", isPresented: Binding(get: { markerResult != nil }, set: { if !$0 { markerResult = nil } })) {
             Button("好", role: .cancel) { markerResult = nil }
         } message: { Text(markerResult ?? "") }
+        .sheet(item: $diskFeedback) { value in FeedbackView { value } }
         .sheet(item: $checkingDisk) { volume in
             DiskCheckView(volumeName: volume.name, deviceModel: volume.deviceName,
                           items: { readiness(volume, diskErrors: $0) }, perform: { perform($0, for: volume) },
-                          diagnosticsReport: { .init(report: .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle,
-                                                                       helperService: helperService, autoMount: autoMount),
-                                                     models: DiagnosticReport.diskModels(discovery.volumes)) })
+                          diagnosticsReport: { diagnosticSnapshot(for: volume) })
         }
         .sheet(item: $windowsLogTarget) { target in
             WindowsLogRecoveryView(target: target, recoverer: windowsLog) { Task { await writeAfterRecovery(target) } }
@@ -566,9 +568,15 @@ struct MainView: View {
         else if DailyWriteAvailability.allows(selected) || PhysicalWriteAvailability.testDirectory(for: selected) != nil { writingVolume = selected }
         else { Task { await manualMount.enable(selected) } }
     }
+    private func diagnosticSnapshot(for volume: VolumeSnapshot) -> DiagnosticPresentation {
+        .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle, helperService: helperService,
+                  autoMount: autoMount, checkWarnings: checkWarnings, focus: volume.identity)
+    }
     /// The conditions for writing to this disk, from the live state.
     private func readiness(_ volume: VolumeSnapshot, diskErrors: DiskReadiness.DiskErrors) -> [DiskReadiness.Item] {
-        let current = discovery.volumes.first { $0.identity == volume.identity } ?? volume
+        guard let current = discovery.volumes.first(where: { $0.identity == volume.identity }) else {
+            return [DiskReadiness.disconnected]
+        }
         let lastFailure = refusal(for: current)?.failure
         return DiskReadiness.items(.init(
             helper: helperService.state, helperError: helperService.lastError, fullDiskAccess: helperService.fullDiskAccess,
@@ -576,10 +584,12 @@ struct MainView: View {
             isNTFS: current.isNTFS, isUnrecognizedWindows: current.isUnrecognizedWindows,
             foreignDriver: current.foreignDriver, mountState: current.mountState,
             designRefusal: DailyWriteAvailability.refusal(current)?.errorDescription, writeHolder: writeHolder(for: current),
-            writable: mountCycle.isWritable(current), lastFailure: lastFailure, diskErrors: diskErrors))
+            writable: mountCycle.isWritable(current), lastFailure: lastFailure, diskErrors: diskErrors,
+            previousUnreadableRecord: checkWarnings.contains(current.identity),
+            skippedAfterTimeout: autoMount.skippedAfterTimeout.contains(current.identity.connection)))
     }
     private func perform(_ action: DiskReadiness.Action, for volume: VolumeSnapshot) {
-        let current = discovery.volumes.first { $0.identity == volume.identity } ?? volume
+        guard let current = discovery.volumes.first(where: { $0.identity == volume.identity }) else { return }
         switch action {
         case .approveHelper: helperService.openApprovalSettings()
         case .setUpHelper: Task { await helperService.register() }
@@ -838,6 +848,7 @@ struct VolumeDetail: View {
     /// Why this disk stays read-only by design (write protected, not USB…).
     var writeRefusal: String? = nil
     var unreadableRecord = false
+    var skippedAfterTimeout = false
     /// Copies onto this disk that Volisle runs (they continue after an unplug).
     var copyJobs: [CopyQueue.Job] = []
     var copies: CopyQueue? = nil
@@ -850,6 +861,8 @@ struct VolumeDetail: View {
     var openCopiedFiles: ((CopyQueue.Job) -> Void)? = nil
     /// Shows the read-write conditions of this disk, one by one.
     var checkDisk: (() -> Void)? = nil
+    var reportIssue: (() -> Void)? = nil
+    var lastWriteFailed = false
     var writeRecoveryMessage: String? = nil
     var restoreReadOnly: (() -> Void)? = nil
     @State private var refreshedSpace: (request: SpaceRequest, bytes: Int64)?
@@ -942,6 +955,11 @@ struct VolumeDetail: View {
                         .readingFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
                 } else if volume.isNTFS, let writeRefusal, !controlledWrite {
                     Label(writeRefusal, systemImage: "info.circle").readingFont(.callout).foregroundStyle(.secondary)
+                } else if volume.isNTFS, skippedAfterTimeout, !controlledWrite {
+                    Label("上次开启读写超时，已跳过自动重试，保留只读挂载。请先备份能读取的重要文件，并提交反馈。", systemImage: "clock")
+                        .readingFont(.callout).foregroundStyle(.secondary)
+                } else if volume.isNTFS, unreadableRecord, !controlledWrite {
+                    EmptyView()
                 } else if volume.isNTFS, needsCheck, !controlledWrite, waitingFor == nil {
                     Label("这块盘被标记为需要检查，为保护数据暂时只读。可以点上面的“在 Mac 上检查…”，也可以在 Windows 中检查后安全弹出再插回。", systemImage: "info.circle")
                         .readingFont(.callout).foregroundStyle(.secondary)
@@ -960,10 +978,15 @@ struct VolumeDetail: View {
                     Label(description, systemImage: "info.circle")
                         .readingFont(.callout).foregroundStyle(.secondary)
                 }
-                if let checkDisk, (volume.isNTFS || volume.isUnrecognizedWindows || volume.foreignDriver != nil) && !controlledWrite {
-                    Button("读写不了？检查一下", systemImage: "stethoscope") { checkDisk() }
-                        .buttonStyle(.link).help("逐项检查这块盘开启读写需要的条件，并给出处理办法。")
-                }
+                HStack(spacing: 14) {
+                    if let checkDisk, (volume.isNTFS || volume.isUnrecognizedWindows || volume.foreignDriver != nil) && !controlledWrite {
+                        Button("读写不了？检查一下", systemImage: "stethoscope") { checkDisk() }
+                            .help("逐项检查这块盘开启读写需要的条件，并给出处理办法。")
+                    }
+                    if let reportIssue, !controlledWrite && (lastWriteFailed || unreadableRecord || skippedAfterTimeout) {
+                        Button("提交反馈…", systemImage: "exclamationmark.bubble", action: reportIssue)
+                    }
+                }.buttonStyle(.link)
                 if let copies, !copyJobs.isEmpty {
                     CopyJobsSection(jobs: copyJobs, queue: copies, diskPresent: true, diskWritable: controlledWrite,
                                     diskNeedsRecovery: backgroundNeedsAttention, diskReadOnly: volume.mountState == .readOnly,

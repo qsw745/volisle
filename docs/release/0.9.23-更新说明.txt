@@ -1,0 +1,11 @@
+盘屿 0.9.23 · Volisle 0.9.23
+
+· 在“读写不了？检查一下”里可直接提交反馈，选择遇到的情况和出现时间。附带诊断时，还可以标出相关分区。
+· 反馈可附一张截图，提交前可预览或移除。截图不会自动打码，请先遮住个人信息和密钥。
+· 诊断报告按分区显示 NTFS 写入状态。开启读写失败时，可查看出错的步骤和只读模式的恢复结果。
+· 开启读写超时并恢复只读后，短时间内重新打开盘屿会跳过本次连接的自动重试。你仍可手动开启读写。
+
+· Send feedback directly from “Can’t write? Check why”. Choose what happened and when it started. If you include diagnostics, you can also select the affected partition.
+· Attach one screenshot and preview or remove it before sending. Hide personal information and keys first. Screenshots are not automatically redacted.
+· Diagnostics shows write access for each NTFS partition and records where an attempt failed and whether Volisle restored read-only access.
+· If a recent attempt to enable writing timed out and the partition is back in read-only mode, Volisle skips the automatic retry for this connection when you reopen the app. You can still enable writing manually.

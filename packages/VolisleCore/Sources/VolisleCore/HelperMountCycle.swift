@@ -21,6 +21,8 @@ public struct HelperMountOperation: Codable, Equatable, Sendable {
     public let restoreRequired: Bool
     public var report: HelperDiskReport?
     public var failure: HelperDiskFailure?
+    /// Original failure phase, independent of later recovery and absent in older records.
+    public var failedAt: HelperMountPhase? = nil
     public var recoveryFailure: HelperDiskFailure? = nil
     /// Absent in legacy records: they always remain read-only cycles.
     public var purpose: HelperMountPurpose? = nil
@@ -132,7 +134,8 @@ actor HelperMountCycleService {
             // A start cut off midway did not complete. A mounted write session had
             // succeeded: ending it now is ordinary recovery, and a failure recorded
             // here showed "cannot verify the disk" even after a clean restore.
-            if old.phase.running { old.failure = .unavailable }
+            // A restore interrupted after a failed start still carries its original cause.
+            if old.phase.running, old.failure == nil { old.failure = .unavailable }
             old.phase = .needsRecovery
             try journal.write(old)
             records[old.id] = old
@@ -296,9 +299,11 @@ actor HelperMountCycleService {
                 return // A mounted write claim is active, never a finished cycle.
             }
         } catch {
+            let failedAt = operations[id]?.phase
+            operations[id]?.failedAt = failedAt
             operations[id]?.failure = .from(error)
             // The category crosses XPC; the exact cause stays in the local log.
-            cycleFailureLog.error("磁盘操作失败：阶段=\(self.operations[id]?.phase.rawValue ?? "-", privacy: .public) 归类=\(self.operations[id]?.failure?.rawValue ?? "-", privacy: .public) 原因=\(String(describing: error), privacy: .public)")
+            cycleFailureLog.error("磁盘操作失败：阶段=\(failedAt?.rawValue ?? "-", privacy: .public) 归类=\(self.operations[id]?.failure?.rawValue ?? "-", privacy: .public) 原因=\(String(describing: error), privacy: .public)")
         }
         await restore(id: id)
     }

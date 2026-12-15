@@ -7,6 +7,7 @@ struct VolisleApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var updates: AppUpdates
     @State private var selection: VolumeIdentity?
+    @State private var checkWarnings = CheckWarningHistory()
     @State private var bitLocker = BitLockerController()
     @State private var discovery: DiskDiscovery
     @State private var actions: DiskActions
@@ -59,6 +60,10 @@ struct VolisleApp: App {
                 !updates.maintenance.blocking && helperService.state == .connected && helperService.fullDiskAccess != false
                     && mountCycle.isReady && !mountCycle.isBusy && mountCycle.hasFreePlace
             })
+        autoMount.recentTimeout = { volume in
+            guard let operation = mountCycle.latestWrite(for: volume), operation.failure == .mountTimedOut else { return false }
+            return AutoMountController.shouldSkipAfterTimeout(operation, history: OperationHistory.entries())
+        }
         _autoMount = State(initialValue: autoMount)
         // Copies Volisle runs onto a disk it has read-write; they continue after an unplug.
         let copies = CopyQueue(writableDisk: { uuid in
@@ -115,7 +120,7 @@ struct VolisleApp: App {
         // One main window: the menu bar's "Open Volisle" brings it back instead of adding another.
         Window("盘屿", id: "main") {
             MainView(discovery: discovery, engineStatus: engineStatus, actions: actions, autoMount: autoMount, manualMount: manualMount, mountCycle: mountCycle, helperService: helperService,
-                     copies: copies, bitLocker: bitLocker, refreshRuntime: { await runtime.refresh() }, selection: $selection)
+                     copies: copies, bitLocker: bitLocker, checkWarnings: checkWarnings, refreshRuntime: { await runtime.refresh() }, selection: $selection)
                 .interfaceStyle()
                 .frame(minWidth: 700, minHeight: 430)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
@@ -141,9 +146,8 @@ struct VolisleApp: App {
         } }
         Window("提交反馈", id: "feedback") {
             FeedbackView {
-                let snapshot = DiagnosticReport.snapshot(discovery: discovery, engineStatus: engineStatus,
-                    mountCycle: mountCycle, helperService: helperService, autoMount: autoMount)
-                return await snapshot.collectingLogs(models: DiagnosticReport.diskModels(discovery.volumes))
+                .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle,
+                          helperService: helperService, autoMount: autoMount, checkWarnings: checkWarnings)
             }
             .interfaceStyle()
             .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
@@ -153,7 +157,7 @@ struct VolisleApp: App {
         .restorationBehavior(.disabled)
         Settings {
             SettingsView(discovery: discovery, engineStatus: engineStatus, autoMount: autoMount,
-                         helperService: helperService, mountCycle: mountCycle, updates: updates, refreshRuntime: { await runtime.refresh() })
+                         helperService: helperService, mountCycle: mountCycle, checkWarnings: checkWarnings, updates: updates, refreshRuntime: { await runtime.refresh() })
                 .interfaceStyle()
                 .frame(minWidth: 710, idealWidth: 760, minHeight: 460, idealHeight: 540)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)

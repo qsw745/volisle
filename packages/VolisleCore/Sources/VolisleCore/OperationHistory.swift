@@ -8,6 +8,7 @@ public enum OperationHistory {
         public let purpose: String
         public let phase: String
         public let failure: String?
+        public let failedAt: String?
         public let recoveryFailure: String?
         /// Only to record each operation once; never exported.
         let id: UUID
@@ -16,6 +17,7 @@ public enum OperationHistory {
             purpose = operation.isWrite ? "readWrite" : "check"
             phase = operation.phase.rawValue
             failure = operation.failure?.rawValue
+            failedAt = operation.failedAt?.rawValue
             recoveryFailure = operation.recoveryFailure?.rawValue
             id = operation.id
         }

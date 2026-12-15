@@ -34,6 +34,9 @@ p,small,footer,nav,.brand span{color:var(--muted)}
 article{padding:24px;overflow-wrap:anywhere;min-height:360px}
 .message{white-space:pre-wrap;margin:16px 0 22px}
 .actions{flex-wrap:wrap;margin-bottom:24px}
+.screenshot{max-height:65vh;overflow:auto;margin:10px 0 24px;border:1px solid var(--line);border-radius:10px;background:#f6f8fb}
+.screenshot img{display:block;max-width:100%;margin:auto}
+.screenshot.original img{max-width:none}
 .danger{color:#bb3434;margin-left:auto}
 pre{font:13px/1.65 ui-monospace,monospace;background:#f6f8fb;white-space:pre-wrap;overflow-wrap:anywhere;max-height:48vh;overflow:auto;border:1px solid var(--line);padding:16px;border-radius:10px}
 footer{font-size:13px;margin-top:18px}

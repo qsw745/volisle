@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -26,7 +27,7 @@ import (
 var assets embed.FS
 
 const prefix = "/volisle/feedback/"
-const maxBody = 2 << 20
+const maxBody = 4 << 20
 
 var ref = regexp.MustCompile("^[0-9a-f]{32}$")
 var search = regexp.MustCompile("^[0-9a-f]{0,32}$")
@@ -86,7 +87,7 @@ func decode(w http.ResponseWriter, r *http.Request, limit int64, out any) bool {
 		w.WriteHeader(413)
 		return false
 	}
-	d := json.NewDecoder(strings.NewReader(string(data)))
+	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if !utf8.Valid(data) || d.Decode(out) != nil || d.Decode(new(any)) != io.EOF {
 		w.WriteHeader(400)
@@ -104,7 +105,8 @@ func (s *server) submit(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, maxBody, &v) {
 		return
 	}
-	if !ref.MatchString(v.ID) || strings.TrimSpace(v.Message) == "" || utf8.RuneCountInString(v.Message) > 4000 || len(v.Diagnostics) > 1600<<10 {
+	if !ref.MatchString(v.ID) || strings.TrimSpace(v.Message) == "" || utf8.RuneCountInString(v.Message) > 4000 || len(v.Diagnostics) > 1600<<10 ||
+		(v.Screenshot != "" && !v.Screenshot.valid()) {
 		w.WriteHeader(422)
 		return
 	}
@@ -257,7 +259,7 @@ func (s *server) routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "https://qisw.top" {
 			w.WriteHeader(403)
 			return

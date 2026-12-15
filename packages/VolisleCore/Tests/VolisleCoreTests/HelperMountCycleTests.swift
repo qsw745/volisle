@@ -29,6 +29,7 @@ struct HelperMountCycleTests {
         let result = try await finish(service, id: id)
         #expect(result.phase == .finished)
         #expect(result.failure == nil)
+        #expect(result.failedAt == nil && OperationHistory.Entry(result).failedAt == nil)
         #expect(result.report?.bootSHA256 == String(repeating: "a", count: 64))
         #expect(await backend.mounted)
         #expect(try journal.read()?.phase == .finished)
@@ -41,8 +42,37 @@ struct HelperMountCycleTests {
         let result = try await finish(service, id: id)
         #expect(result.phase == .finished)
         #expect(result.failure == .permissionDenied)
+        #expect(result.failedAt == .inspecting)
         #expect(result.report == nil)
         #expect(await backend.mounted)
+    }
+    @Test func restartDuringRecoveryKeepsTheOriginalFailure() async throws {
+        let journal = try store(); defer { try? FileManager.default.removeItem(at: journal.directory) }
+        let id = UUID()
+        try journal.write(.init(id: id, disk: target(), ownerUID: 501, bootSession: "boot-a",
+                                phase: .restoring, restoreRequired: true, failure: .permissionDenied, failedAt: .inspecting))
+        let service = try HelperMountCycleService(journal: journal, backend: CycleDisk(journal: journal), bootSession: "boot-a")
+        let pending = try await service.status(id: id, uid: 501)
+        #expect(pending.phase == .needsRecovery && pending.failure == .permissionDenied && pending.failedAt == .inspecting)
+        _ = try await service.recover(id: id, uid: 501)
+        let result = try await finish(service, id: id)
+        #expect(result.phase == .finished && result.failure == .permissionDenied && result.failedAt == .inspecting)
+    }
+    @Test func operationHistoryKeepsFailuresWithAndWithoutAPhase() throws {
+        let suite = "volisle-history-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = """
+        [{"id":"\(UUID().uuidString)","time":0,"purpose":"check","phase":"finished","failure":"permissionDenied"}]
+        """
+        defaults.set(Data(legacy.utf8), forKey: OperationHistory.key)
+        let result = HelperMountOperation(id: UUID(), disk: try target(), ownerUID: 501, bootSession: "boot-a",
+                                          phase: .finished, restoreRequired: true, failure: .busy, failedAt: .unmounting)
+        OperationHistory.record(result, in: defaults)
+        let entries = OperationHistory.entries(in: defaults)
+        #expect(entries.count == 2)
+        #expect(entries.first?.phase == "finished" && entries.first?.failedAt == "unmounting")
+        #expect(entries.last?.failure == "permissionDenied" && entries.last?.failedAt == nil)
     }
     @Test func unresolvedRestoreBlocksNewOperationsAndCanBeRechecked() async throws {
         let journal = try store(); defer { try? FileManager.default.removeItem(at: journal.directory) }

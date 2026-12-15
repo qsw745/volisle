@@ -9,6 +9,7 @@ struct SettingsView: View {
     var autoMount: AutoMountController
     var helperService: HelperServiceController
     var mountCycle: MountCycles
+    var checkWarnings: CheckWarningHistory
     @Bindable var updates: AppUpdates
     var refreshRuntime: () async -> Void
     @AppStorage(DiskListPreference.key) private var showOtherFileSystems = true
@@ -80,7 +81,7 @@ struct SettingsView: View {
         }
         .modifier(SettingsTitleBar())
         .task { await refreshRuntime(); loginEnabled = SMAppService.mainApp.status == .enabled }
-        .sheet(item: $diagnostics) { DiagnosticsView(report: $0.report, models: $0.models) }
+        .sheet(item: $diagnostics) { DiagnosticsView(snapshot: $0) }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in
             diagnostics = nil; confirmingRemoval = false
         }
@@ -296,9 +297,8 @@ struct SettingsView: View {
                 actionLabel("诊断报告", icon: "waveform.path.ecg")
                 Spacer()
                 Button("查看诊断…") {
-                    diagnostics = .init(report: .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle,
-                                                          helperService: helperService, autoMount: autoMount),
-                                        models: DiagnosticReport.diskModels(discovery.volumes))
+                    diagnostics = .snapshot(discovery: discovery, engineStatus: engineStatus, mountCycle: mountCycle,
+                                            helperService: helperService, autoMount: autoMount, checkWarnings: checkWarnings)
                 }
                 .fixedSize()
             }

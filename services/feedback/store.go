@@ -20,9 +20,10 @@ var errConflict = errors.New("id conflict")
 var errCapacity = errors.New("storage limit")
 
 type report struct {
-	ID          string `json:"id"`
-	Message     string `json:"message"`
-	Diagnostics string `json:"diagnostics,omitempty"`
+	ID          string     `json:"id"`
+	Message     string     `json:"message"`
+	Diagnostics string     `json:"diagnostics,omitempty"`
+	Screenshot  screenshot `json:"screenshot,omitempty"`
 }
 
 type entry struct {
@@ -134,6 +135,7 @@ func (s *store) read(id, status string, offset int, detail bool) ([]entry, error
 		item.Attached = item.Diagnostics != ""
 		if !detail {
 			item.Diagnostics = ""
+			item.Screenshot = ""
 			summary := []rune(strings.Join(strings.Fields(item.Message), " "))
 			item.Message = string(summary[:min(100, len(summary))])
 		}

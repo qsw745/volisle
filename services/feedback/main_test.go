@@ -49,7 +49,7 @@ func login(t *testing.T, s *server) string {
 }
 func TestRoundTrip(t *testing.T) {
 	s, path := fixture(t)
-	r := report{id, "工单 <b>模拟</b>", strings.Repeat("模拟诊断\n", 35000) + "END-QA"}
+	r := report{ID: id, Message: "工单 <b>模拟</b>", Diagnostics: strings.Repeat("模拟诊断\n", 35000) + "END-QA"}
 	body, _ := json.Marshal(r)
 	for i := 0; i < 2; i++ {
 		call(t, s, "POST", "v1/reports", "", string(body), 201)
@@ -112,7 +112,7 @@ func TestRetentionAndPagination(t *testing.T) {
 		if i == 0 {
 			created = now.Add(-retention)
 		}
-		if err := s.save(report{fmt.Sprintf("%032x", i), "test", ""}, created); err != nil {
+		if err := s.save(report{ID: fmt.Sprintf("%032x", i), Message: "test"}, created); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -65,6 +65,18 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
     public private(set) var activeConnections: Set<UUID> = []
     /// A pending user copy may request one write attempt without changing preferences.
     public var writeRequest: @MainActor (VolumeSnapshot) -> UUID? = { _ in nil }
+    /// Restarting the app on a still-connected, restored volume should not
+    /// immediately unmount it again. A new copy request still gets its own try.
+    public var recentTimeout: @MainActor (VolumeSnapshot) -> Bool = { _ in false }
+    public private(set) var skippedAfterTimeout: Set<UUID> = []
+    public static func shouldSkipAfterTimeout(_ operation: HelperMountOperation?,
+                                              history: [OperationHistory.Entry], now: Date = Date()) -> Bool {
+        guard let operation, operation.isWrite, operation.phase == .finished,
+              operation.restoreRequired, operation.failure == .mountTimedOut, operation.recoveryFailure == nil,
+              let entry = history.first(where: { $0.id == operation.id }), entry.failure == operation.failure?.rawValue
+        else { return false }
+        return (0..<600).contains(now.timeIntervalSince(entry.time))
+    }
     private let engine: any FileSystemAdapter
     private let coordinator: MountCoordinator
     private let helperEnable: (@MainActor (VolumeSnapshot) async throws -> Void)?
@@ -120,6 +132,7 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
         current = volumes
         let connected = Set(volumes.map { $0.identity.connection })
         attempted.formIntersection(connected)
+        skippedAfterTimeout.formIntersection(volumes.filter { $0.mountState == .readOnly }.map(\.identity.connection))
         attemptedRequests = attemptedRequests.filter { connected.contains($0.key) }
         deferrals = deferrals.filter { connected.contains($0.key) }
         notBefore = notBefore.filter { connected.contains($0.key) }
@@ -146,6 +159,13 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
                 deferrals[connection] = nil; notBefore[connection] = nil
             }
             guard !attempted.contains(connection), pending[connection] == nil else { continue }
+            if volume.mountState == .readOnly, writeRequest(volume) == nil, recentTimeout(volume) {
+                attempted.insert(connection)
+                skippedAfterTimeout.insert(connection)
+                autoMountLog.notice("本次连接刚发生挂载超时，保留只读挂载，跳过自动重试")
+                continue
+            }
+            skippedAfterTimeout.remove(connection)
             if let earliest = notBefore[connection], ContinuousClock.now < earliest { continue }
             if volume.mountState == .unmounted, let seen = firstSeen[connection], ContinuousClock.now < seen + automountGrace {
                 waitForAutomount(connection, until: seen + automountGrace)

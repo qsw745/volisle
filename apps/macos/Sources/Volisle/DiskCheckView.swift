@@ -12,19 +12,22 @@ struct DiskCheckView: View {
     let diagnosticsReport: () -> DiagnosticPresentation
     @Environment(\.dismiss) private var dismiss
     @State private var diagnostics: DiagnosticPresentation?
+    @State private var feedback: DiagnosticPresentation?
     @State private var diskErrors = DiskReadiness.DiskErrors.checking
 
     var body: some View {
         let items = items(diskErrors)
         let problems = items.filter { $0.status == .problem }.count
+        let ready = items.last?.status == .ok
         SheetScaffold(Text("“\(volumeName)”的读写条件"),
-                      subtitle: Text(problems == 0 ? String(localized: "没有发现需要处理的问题。") : String(localized: "有 \(problems) 处需要处理，从上往下依次处理即可。")),
-                      systemImage: "stethoscope", tint: problems == 0 ? .green : .orange) {
+                      subtitle: Text(problems > 0 ? String(localized: "有 \(problems) 处需要处理，从上往下依次处理即可。") :
+                          (ready ? String(localized: "没有发现需要处理的问题。") : String(localized: "尚未确认可以写入，请查看下方的读写条件。"))),
+                      systemImage: "stethoscope", tint: problems > 0 ? .orange : (ready ? .green : .accentColor)) {
             Form {
                 Section {
                     ForEach(items) { row($0) }
                 } footer: {
-                    Text("仍然无法解决？在诊断预览中提交反馈，附上脱敏报告，方便开发者查找原因。")
+                    Text("仍然无法解决？提交反馈时可选出错的步骤，附上诊断和截图。")
                         .foregroundStyle(.secondary).sectionNote()
                 }
             }
@@ -32,12 +35,14 @@ struct DiskCheckView: View {
             .frame(maxHeight: 600)
         } buttons: {
             Button("查看诊断…") { diagnostics = diagnosticsReport() }
+            Button("提交反馈…") { feedback = diagnosticsReport() }
             Spacer()
             Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
         }
         .frame(width: 600)
-        .sheet(item: $diagnostics) { DiagnosticsView(report: $0.report, models: $0.models) }
-        .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in diagnostics = nil }
+        .sheet(item: $diagnostics) { DiagnosticsView(snapshot: $0) }
+        .sheet(item: $feedback) { value in FeedbackView { value } }
+        .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in diagnostics = nil; feedback = nil }
         .task {
             let found = await DiskHealth.collect(model: deviceModel, since: Date().addingTimeInterval(-DiskHealth.window))
             diskErrors = found.map { .found($0) } ?? .unreadable
@@ -101,14 +106,26 @@ struct DiskCheckView: View {
     }
 }
 
-extension DiagnosticReport {
-    /// The state snapshot for the diagnostics preview; the run log is added there.
+extension DiagnosticPresentation {
+    /// Freeze the locally displayed names and anonymous report positions together.
     @MainActor static func snapshot(discovery: DiskDiscovery, engineStatus: EngineStatus, mountCycle: MountCycles,
-                                    helperService: HelperServiceController, autoMount: AutoMountController) -> DiagnosticReport {
-        DiagnosticReport(volumes: discovery.volumes, diskServiceRunning: discovery.isRunning, engine: engineStatus.capability,
-                         lastOperation: mountCycle.latestOperation, lastRefusal: mountCycle.lastRefusal,
-                         helper: .init(state: "\(helperService.state)", fullDiskAccess: helperService.fullDiskAccess,
-                                       packageVerified: helperService.packageVerified),
-                         automaticWrite: autoMount.preferences.automaticEnabled, history: OperationHistory.entries())
+                                    helperService: HelperServiceController, autoMount: AutoMountController,
+                                    checkWarnings: CheckWarningHistory, focus: VolumeIdentity? = nil) -> Self {
+        let volumes = discovery.volumes.filter(\.isExternal)
+        let report = DiagnosticReport(volumes: volumes, diskServiceRunning: discovery.isRunning, engine: engineStatus.capability,
+            lastOperation: mountCycle.latestOperation, lastRefusal: mountCycle.lastRefusal,
+            helper: .init(state: "\(helperService.state)", fullDiskAccess: helperService.fullDiskAccess,
+                          packageVerified: helperService.packageVerified),
+            automaticWrite: autoMount.preferences.automaticEnabled, history: OperationHistory.entries(),
+            writeStatus: { volume in
+                let verified = mountCycle.isWritable(volume)
+                guard volume.isNTFS || verified else { return nil }
+                return .init(verified: verified, automatic: autoMount.preferences.isEnabled(volume.identity),
+                             skippedAfterTimeout: autoMount.skippedAfterTimeout.contains(volume.identity.connection),
+                             previousUnreadableRecord: !verified && checkWarnings.contains(volume.identity),
+                             operation: mountCycle.latestWrite(for: volume))
+            })
+        return .init(report: report, models: DiagnosticReport.diskModels(volumes), volumeNames: volumes.map(\.name),
+                     focusedVolume: volumes.firstIndex { $0.identity == focus }.map { $0 + 1 }, fromDiskCheck: focus != nil)
     }
 }

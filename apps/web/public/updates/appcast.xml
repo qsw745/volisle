@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.21</title><pubDate>Tue, 15 Dec 2026 03:08:05 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.21
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.23</title><pubDate>Tue, 15 Dec 2026 04:53:33 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.23
 
-· 提交反馈时可先预览并选择是否附带脱敏诊断。长日志优先保留关键错误，打开反馈表单后由你确认提交。
-· 诊断中分别显示扩展启用情况和最近读写挂载结果，记录挂载阶段，减少大量错误输出造成的超时。
-· 检查或修复后，如果未能确认后台已完成或系统重新挂载失败，盘屿会提示你并停止后续自动读写。恢复读写前会重新核对分区。
-· 调整设置窗口标题栏高度，修正主窗口分隔线对齐。
+· 在“读写不了？检查一下”里可直接提交反馈，选择遇到的情况和出现时间。附带诊断时，还可以标出相关分区。
+· 反馈可附一张截图，提交前可预览或移除。截图不会自动打码，请先遮住个人信息和密钥。
+· 诊断报告按分区显示 NTFS 写入状态。开启读写失败时，可查看出错的步骤和只读模式的恢复结果。
+· 开启读写超时并恢复只读后，短时间内重新打开盘屿会跳过本次连接的自动重试。你仍可手动开启读写。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.21-107-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.21
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.23-109-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.23
 
-· Preview and optionally include redacted diagnostics in the feedback form. Long logs prioritize key errors. You decide when to submit.
-· Diagnostics distinguishes extension availability from the last read-write mount result. Mount stages are logged, and verbose errors are less likely to cause timeouts.
-· After a check or repair, Volisle stops if completion is uncertain or remounting fails. It verifies the partition again before resuming write access.
-· Adjusted the Settings title bar and aligned the main window divider.
+· Send feedback directly from “Can’t write? Check why”. Choose what happened and when it started. If you include diagnostics, you can also select the affected partition.
+· Attach one screenshot and preview or remove it before sending. Hide personal information and keys first. Screenshots are not automatically redacted.
+· Diagnostics shows write access for each NTFS partition and records where an attempt failed and whether Volisle restored read-only access.
+· If a recent attempt to enable writing timed out and the partition is back in read-only mode, Volisle skips the automatic retry for this connection when you reopen the app. You can still enable writing manually.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.21-107-source.tar.gz</description><sparkle:version>107</sparkle:version><sparkle:shortVersionString>0.9.21</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.21-107-universal.zip" length="12451436" type="application/octet-stream" sparkle:edSignature="bGN7NADNz38zMfnEkFiWaHoUezXq/MsD41sqiGmxqUIqElWynnd90VMDjc8IfjM6ldCLklPDW/GCTR9mVT9RBA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: Goytr+yGx/zQl1vhu7wsGNIV4vbxW/7zDYPNjFlIJ+EVShTAwjA2Oxo4H455+fqTLJ7p+WFIPM/zRqLLOz80BA==
-length: 2403
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.23-109-source.tar.gz</description><sparkle:version>109</sparkle:version><sparkle:shortVersionString>0.9.23</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.23-109-universal.zip" length="12749347" type="application/octet-stream" sparkle:edSignature="G0Zp8qmu76ciYeKzec0JyzhGuJcgwbPGw11Bd/Yyhdla+/jssjHTy4KNouiQrgeX/G1zZhJ/YvfCAYsbK3/xBQ==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: H28z1swf9mVzQ/huQLaBu3Q2wfDD2V94ODSNp0Whc0Mdr6TkLgPBZSeyAx6nlt+NQTe/6xYSzGMR/9COzZlECg==
+length: 2580
 -->

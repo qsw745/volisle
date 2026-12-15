@@ -24,14 +24,17 @@ struct FeedbackSubmission: Codable, Equatable, Sendable {
     let id: String
     let message: String
     let diagnostics: String?
+    let screenshot: Data?
 
-    init?(message: String, attach: Bool, draft: FeedbackDraft?, retry: Self? = nil) {
+    init?(message: String, attach: Bool, draft: FeedbackDraft?, screenshot: Data? = nil, retry: Self? = nil) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.unicodeScalars.count <= 4000, !attach || draft != nil else { return nil }
+        if let screenshot, screenshot.isEmpty || screenshot.count > 1024 * 1024 { return nil }
+        self.screenshot = screenshot
         self.message = trimmed
         let text = attach ? draft?.text : nil
         diagnostics = text
-        if let retry, retry.message == trimmed, retry.diagnostics == text {
+        if let retry, retry.message == trimmed, retry.diagnostics == text, retry.screenshot == screenshot {
             id = retry.id
         } else {
             id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -44,16 +47,23 @@ struct FeedbackSubmission: Codable, Equatable, Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        request.httpBody = try JSONEncoder().encode(self)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let body = try encoder.encode(self)
+        guard (diagnostics?.utf8.count ?? 0) <= 1600 * 1024, body.count <= 4 * 1024 * 1024 else {
+            throw Failure.tooLarge
+        }
+        request.httpBody = body
         return request
     }
 
-    enum Failure: Error { case tooLarge, limited, unconfirmed }
+    enum Failure: Error { case tooLarge, limited, screenshotRejected, unconfirmed }
     private struct Receipt: Decodable { let id: String }
 
     func validate(_ data: Data, _ response: URLResponse) throws {
         let code = (response as? HTTPURLResponse)?.statusCode
         if code == 429 { throw Failure.limited }
+        if screenshot != nil, code == 400 || code == 413 || code == 422 { throw Failure.screenshotRejected }
         if code == 413 || code == 422 { throw Failure.tooLarge }
         guard code == 201, let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
               receipt.id == id else { throw Failure.unconfirmed }

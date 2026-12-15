@@ -100,6 +100,23 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         (slots.compactMap(\.lastRefusal) + [listedRefusal].compactMap { $0 })
             .max { ($0.sequence ?? 0) < ($1.sequence ?? 0) }
     }
+    /// Finished failures can outlive the process and a reboot. Match the live
+    /// media, never just a BSD name or the last failure across all disks.
+    public func latestWrite(for volume: VolumeSnapshot) -> HelperMountOperation? {
+        let records = slots.compactMap(\.operation) + slots.compactMap(\.lastRefusal) + [listedRefusal].compactMap { $0 }
+        return Self.latestWrite(for: volume, records: records, boot: Self.currentBoot)
+    }
+
+    private nonisolated static let currentBoot = try? SystemHelperMountService.currentBootSession()
+
+    nonisolated static func latestWrite(for volume: VolumeSnapshot, records: [HelperMountOperation],
+                                        boot: String?) -> HelperMountOperation? {
+        guard let boot, let registry = volume.identity.mediaRegistryID, registry > 0 else { return nil }
+        return records.filter {
+            $0.isWrite && $0.bootSession == boot && $0.disk.registryID == registry && $0.disk.bsdName == volume.bsdName
+        }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) }
+    }
+
     /// Operations on this disk are paused (a session on it, or any operation under way).
     public func blocksActions(on volume: VolumeSnapshot) -> Bool { gate.isBusy(volume.deviceGroup) }
     /// Why a write session cannot start on this volume now, if anything: nil when it can.

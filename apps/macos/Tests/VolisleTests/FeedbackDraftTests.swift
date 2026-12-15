@@ -79,3 +79,46 @@ private func longReport() -> DiagnosticReport {
         #expect(throws: FeedbackSubmission.Failure.self) { try item.validate(data, response(code)) }
     }
 }
+
+@Test func writeFeedbackSeparatesSymptomsAndLocalDiskIdentityFromText() throws {
+    var issue = FeedbackIssue()
+    issue.details = " 无法读写。 "
+    #expect(issue.needsClarification)
+    issue.symptom = .readOnly
+    issue.onset = .sameVersion
+    issue.details = ""
+    issue.volume = 2
+    #expect(!issue.needsClarification)
+    #expect(issue.message(attach: true) == "能打开文件，但不能写入 · 同一版本之前能用 · #2")
+    #expect(issue.message(attach: false) == "能打开文件，但不能写入 · 同一版本之前能用")
+    issue.symptom = .notDetected
+    #expect(!issue.message(attach: true).contains("#2"))
+    issue.symptom = .other
+    issue.details = "  界面问题  "
+    #expect(issue.message(attach: true) == "界面问题")
+    issue.symptom = .unspecified
+    #expect(!issue.needsClarification)
+    #expect(issue.message(attach: false) == "界面问题")
+}
+
+@Test func screenshotIsIndependentOfLogsAndPartOfTheRetryIdentity() throws {
+    let image = Data([255,216,255,224,255,217])
+    let draft = FeedbackDraft(report: fixture())
+    let value = try #require(FeedbackSubmission(message: "hi", attach: false, draft: draft, screenshot: image))
+    let body = try #require(value.request().httpBody)
+    let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
+    #expect(fields == ["id":value.id, "message":"hi", "screenshot":image.base64EncodedString()])
+    let retry = FeedbackSubmission(message: "hi", attach: false, draft: nil, screenshot: image, retry: value)
+    #expect(retry == value)
+    #expect(FeedbackSubmission(message: "hi", attach: false, draft: nil, retry: value)?.id != value.id)
+    #expect(FeedbackSubmission(message: "hi", attach: false, draft: nil, screenshot: image + image, retry: value)?.id != value.id)
+    #expect(FeedbackSubmission(message: "hi", attach: false, draft: nil, screenshot: Data()) == nil)
+    #expect(FeedbackSubmission(message: "hi", attach: false, draft: nil, screenshot: Data(count: 1_048_577)) == nil)
+    let both = try #require(FeedbackSubmission(message: "hi", attach: true, draft: draft, screenshot: image, retry: value))
+    #expect(both.id != value.id && both.diagnostics == draft.text && both.screenshot == image)
+    let url = try #require(both.request().url)
+    for code in [400, 413, 422] {
+        let response = try #require(HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil))
+        #expect(throws: FeedbackSubmission.Failure.screenshotRejected) { try both.validate(Data(), response) }
+    }
+}

@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let token = "", offset = 0, selected = "", epoch = 0, timer;
+let imageURL = "";
 function element(tag, text, cls) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -20,13 +21,18 @@ function run(fn) {
     }
   };
 }
+function clearDetail(...nodes) {
+  if (imageURL) URL.revokeObjectURL(imageURL);
+  imageURL = "";
+  $("detail").replaceChildren(...nodes);
+}
 function reset() {
   epoch++;
   clearTimeout(timer);
   token = selected = "";
   offset = 0;
   $("list").replaceChildren();
-  $("detail").replaceChildren();
+  clearDetail();
   $("filters").reset();
   $("inbox").hidden = $("exit").hidden = true;
   $("login").hidden = false;
@@ -57,12 +63,28 @@ function action(text, fn, cls) {
   button.onclick = run(fn);
   return button;
 }
+function showScreenshot(base64) {
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(base64)
+    : Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  imageURL = URL.createObjectURL(new Blob([bytes], {type:"image/jpeg"}));
+  const image = element("img", "");
+  image.alt = "用户提交的问题截图";
+  image.src = imageURL;
+  const row = element("div", "", "row");
+  const view = element("div", "", "screenshot");
+  const zoom = action("查看原尺寸", () => {
+    zoom.textContent = view.classList.toggle("original") ? "适应宽度" : "查看原尺寸";
+  });
+  row.append(element("h2", "问题截图"), zoom);
+  view.append(image);
+  $("detail").append(row, view);
+}
 async function show(id) {
   const seq = ++epoch;
   selected = id;
   for (const btn of $("list").children) btn.setAttribute("aria-current", String(btn.dataset.id === id));
   const detail = $("detail");
-  detail.replaceChildren(element("p", "正在读取…"));
+  clearDetail(element("p", "正在读取…"));
   const item = await api("reports/" + id);
   if (seq !== epoch || !token) return;
   const row = element("div", "", "row");
@@ -83,11 +105,14 @@ async function show(id) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }));
   actions.append(action("删除", async () => {
-    if (!confirm("永久删除这条反馈及其诊断报告？此操作无法撤销。")) return;
+    if (!confirm("永久删除这条反馈及其所有附件？此操作无法撤销。")) return;
     await api("reports/" + id, "DELETE");
+    if (selected === id) clearDetail();
     await load();
   }, "danger"));
-  detail.append(actions, element("h2", "诊断报告"),
+  detail.append(actions);
+  if (item.screenshot) showScreenshot(item.screenshot);
+  detail.append(element("h2", "诊断报告"),
     item.attached ? element("pre", item.diagnostics) : element("p", "用户没有附带诊断报告。"));
 }
 async function load() {
@@ -102,7 +127,7 @@ async function load() {
   $("next").disabled = items.length < 25;
   if (!items.length) {
     $("list").append(element("p", "暂无匹配的反馈"));
-    $("detail").replaceChildren(element("p", "收到反馈后，问题描述和诊断报告会显示在这里。"));
+    clearDetail(element("p", "收到反馈后，问题描述、截图和诊断报告会显示在这里。"));
     return;
   }
   for (const item of items) {

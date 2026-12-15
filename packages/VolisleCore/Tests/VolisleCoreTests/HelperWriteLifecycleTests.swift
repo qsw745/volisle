@@ -87,7 +87,8 @@ struct HelperWriteLifecycleTests {
         _ = try await service.startWrite(id: id, disk: disk(), uid: 501)
         let result = try await wait(service, id: id)
         #expect(result.phase == .finished && result.failure == reason)
-        #expect(try journal.read()?.failure == reason)
+        #expect(result.failedAt == .mountingWrite && result.recoveryFailure == nil)
+        #expect(try journal.read() == result)
         #expect(await backend.state == .readOnly)
         #expect(await backend.restoreWriteCount == 1)
     }
@@ -110,6 +111,7 @@ struct HelperWriteLifecycleTests {
         _ = try await service.recover(id: id, uid: 501)
         #expect(try await wait(service, id: id).phase == .needsRecovery)
         #expect(try journal.read()?.recoveryFailure == .busy)
+        #expect(try journal.read()?.failedAt == nil)
         #expect(try journal.read()?.isWrite == true)
         await backend.allowRestore()
         _ = try await service.recover(id: id, uid: 501)
@@ -149,6 +151,13 @@ struct HelperWriteLifecycleTests {
         let id = UUID(); _ = try await service.startWrite(id: id, disk: disk(), uid: 501)
         let record = try await wait(service, id: id)
         #expect(record.phase == .needsRecovery && record.failure != nil && record.recoveryFailure == .busy)
+        #expect(record.failedAt == .mountingWrite)
+        #expect(try journal.read() == record)
+        await backend.allowRestore()
+        _ = try await service.recover(id: id, uid: 501)
+        let result = try await wait(service, id: id)
+        #expect(result.phase == .finished && result.recoveryFailure == nil)
+        #expect(result.failure == record.failure && result.failedAt == .mountingWrite)
     }
     @Test func previousBootNeverClosesReusedDevice() async throws {
         let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
@@ -181,7 +190,7 @@ struct HelperWriteLifecycleTests {
         #expect(throws: (any Error).self) { try invalid.validate() }
         let legacy = HelperMountOperation(id: UUID(), disk: try disk(), ownerUID: 501, bootSession: "boot", phase: .finished, restoreRequired: true)
         let decoded = try JSONDecoder().decode(HelperMountOperation.self, from: JSONEncoder().encode(legacy))
-        #expect(!decoded.isWrite)
+        #expect(!decoded.isWrite && decoded.failedAt == nil)
         try decoded.validate()
     }
 }

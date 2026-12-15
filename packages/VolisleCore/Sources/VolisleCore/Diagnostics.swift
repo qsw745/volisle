@@ -66,10 +66,38 @@ public struct DiagnosticReport: Codable, Sendable {
         /// The physical disk it is on, numbered in order of appearance: a disk's
         /// errors belong to the disk, not to each of its partitions.
         public var disk: Int?
+        public var write: WriteStatus?
+    }
+
+    /// Status for this volume only. The caller matches the live connection
+    /// before projecting the operation into whitelisted fields.
+    public struct WriteStatus: Codable, Sendable, Equatable {
+        public let verified: Bool
+        public let automatic: Bool
+        public let skippedAfterTimeout: Bool
+        public let previousUnreadableRecord: Bool
+        public let operation: OperationSummary?
+        public init(verified: Bool, automatic: Bool, skippedAfterTimeout: Bool,
+                    previousUnreadableRecord: Bool, operation: HelperMountOperation?) {
+            self.verified = verified
+            self.automatic = automatic
+            self.skippedAfterTimeout = skippedAfterTimeout
+            self.previousUnreadableRecord = previousUnreadableRecord
+            self.operation = operation.map(OperationSummary.init)
+        }
+
+        var text: String {
+            var fields = ["verified=\(verified)", "automatic=\(automatic)"]
+            if skippedAfterTimeout { fields.append("autoRetry=skippedAfterTimeout") }
+            if previousUnreadableRecord { fields.append("previousCheck=unreadableRecord") }
+            if let operation { fields.append(operation.text) }
+            return fields.joined(separator: " · ")
+        }
     }
 
     public struct HistoryItem: Codable, Sendable, Equatable {
         public let time: Date
+        public let failedAt: String?
         public let purpose: String
         public let phase: String
         public let failure: String?
@@ -81,7 +109,13 @@ public struct DiagnosticReport: Codable, Sendable {
         public let phase: String
         public let failure: String?
         public let recoveryFailure: String?
+        public let failedAt: String?
+        var text: String {
+            [purpose, phase, failedAt.map { "failedAt=" + $0 }, failure.map { "failure=" + $0 },
+             recoveryFailure.map { "recovery=" + $0 }].compactMap { $0 }.joined(separator: " · ")
+        }
         public init(_ operation: HelperMountOperation) {
+            failedAt = operation.failedAt?.rawValue
             purpose = operation.isWrite ? "readWrite" : "check"
             phase = operation.phase.rawValue
             failure = operation.failure?.rawValue
@@ -93,21 +127,22 @@ public struct DiagnosticReport: Codable, Sendable {
                 nativeMount: NativeMountPrerequisites = .current, appVersion: String = Self.bundleVersion(),
                 lastOperation: HelperMountOperation? = nil, lastRefusal: HelperMountOperation? = nil,
                 helper: HelperSummary? = nil, automaticWrite: Bool? = nil,
-                history: [OperationHistory.Entry] = [], mac: String? = Self.macModel()) {
+                history: [OperationHistory.Entry] = [], mac: String? = Self.macModel(),
+                writeStatus: (VolumeSnapshot) -> WriteStatus? = { _ in nil }) {
         schemaVersion = 4
         self.lastOperation = lastOperation.map(OperationSummary.init)
         self.lastRefusal = lastRefusal.map(OperationSummary.init)
         self.helper = helper
         self.automaticWrite = automaticWrite
         self.mac = mac
-        self.history = history.map { .init(time: $0.time, purpose: $0.purpose, phase: $0.phase,
+        self.history = history.map { .init(time: $0.time, failedAt: $0.failedAt, purpose: $0.purpose, phase: $0.phase,
                                            failure: $0.failure, recoveryFailure: $0.recoveryFailure) }
         var groups: [String] = []
         self.volumes = volumes.filter(\.isExternal).map { volume in
             if !groups.contains(volume.deviceGroup) { groups.append(volume.deviceGroup) }
             return .init(kind: Self.fileSystemCategory(volume), mount: volume.mountState.rawValue,
                          connection: Self.connectionCategory(volume.deviceProtocol), size: Self.sizeRange(volume.totalBytes),
-                         disk: (groups.firstIndex(of: volume.deviceGroup) ?? 0) + 1)
+                         disk: (groups.firstIndex(of: volume.deviceGroup) ?? 0) + 1, write: writeStatus(volume))
         }
         self.nativeMount = nativeMount
         self.appVersion = appVersion
@@ -199,6 +234,31 @@ public struct DiagnosticReport: Codable, Sendable {
         return try encoder.encode(self)
     }
 
+    /// History counts completed operations once. A single timeout can produce
+    /// several log lines, so events supply evidence only, never a retry count.
+    public var writeClues: String? {
+        let signals = DiagnosticEvents.mountSignals(in: events ?? [])
+        let failures = (history ?? []).filter { $0.purpose == "readWrite" }.compactMap(\.failure)
+        var clues: [String] = []
+        if signals[.record] != nil {
+            clues.append(String(localized: "曾有文件记录读取失败，请先备份能读取的重要文件。"))
+        }
+        let count = failures.filter { $0 == HelperDiskFailure.mountTimedOut.rawValue }.count
+        if count > 0 {
+            clues.append(String(localized: "操作历史中有 \(count) 次读写挂载超时。"))
+        } else if signals[.timeout] != nil || signals[.deadline] != nil {
+            clues.append(String(localized: "运行日志中出现过挂载超时。"))
+        }
+        if signals[.unavailable] != nil || failures.contains(HelperDiskFailure.extensionUnavailable.rawValue) {
+            clues.append(String(localized: "曾出现文件系统扩展调用异常。"))
+        }
+        if failures.contains(HelperDiskFailure.ntfsDirty.rawValue) {
+            clues.append(String(localized: "曾因 NTFS 需要检查而拒绝写入。"))
+        }
+        guard !clues.isEmpty else { return nil }
+        return String(localized: "读写线索（所有磁盘的历史记录，可能来自不同分区）") + "\n" + clues.joined(separator: " ")
+    }
+
     public var text: String {
         let separator = String(localized: "，")
         let none = String(localized: "无")
@@ -206,10 +266,7 @@ public struct DiagnosticReport: Codable, Sendable {
         let kinds = fileSystemCounts.keys.sorted().map { count($0, fileSystemCounts[$0] ?? 0) }.joined(separator: separator)
         let mounts = mountStateCounts.keys.sorted().map { count($0, mountStateCounts[$0] ?? 0) }.joined(separator: separator)
         let connections = (connectionCounts ?? [:]).keys.sorted().map { count($0, connectionCounts?[$0] ?? 0) }.joined(separator: separator)
-        let operation = lastOperation.map { op in
-            [op.purpose, op.phase, op.failure.map { "failure=" + $0 }, op.recoveryFailure.map { "recovery=" + $0 }]
-                .compactMap { $0 }.joined(separator: " · ")
-        } ?? none
+        let operation = lastOperation?.text ?? none
         let service = diskServiceRunning ? String(localized: "已连接") : String(localized: "未连接")
         let engine = engineAvailable ? String(localized: "可用") : String(localized: "未接入或不可用")
         let finder = engineSupportsFinderReadWrite ? String(localized: "引擎报告具备，仍须逐卷检查") : String(localized: "不可用")
@@ -230,16 +287,14 @@ public struct DiagnosticReport: Codable, Sendable {
             String(localized: "风险检测：未执行，不代表安全"),
             String(localized: "未导出卷名、路径、UUID、设备编号、设备型号、文件内容或授权秘密。"),
         ]
-        return (lines + details).joined(separator: "\n") + "\n"
+        var report = lines
+        if let writeClues { report.insert(writeClues, at: 3) }
+        return (report + details).joined(separator: "\n") + "\n"
     }
 
     /// The sections added in format 4, each only when it was collected.
     private var details: [String] {
         let none = String(localized: "无")
-        let summary = { (op: OperationSummary) in
-            [op.purpose, op.phase, op.failure.map { "failure=" + $0 }, op.recoveryFailure.map { "recovery=" + $0 }]
-                .compactMap { $0 }.joined(separator: " · ")
-        }
         var lines: [String] = []
         if let mac { lines.append(String(localized: "Mac：\(mac)")) }
         if let helper {
@@ -248,7 +303,7 @@ public struct DiagnosticReport: Codable, Sendable {
             if let launchd = helper.launchd { lines.append(String(localized: "后台服务（launchd）：\(launchd)")) }
         }
         if let automaticWrite { lines.append(String(localized: "自动开启读写：\(automaticWrite ? String(localized: "开") : String(localized: "关"))")) }
-        if let lastRefusal { lines.append(String(localized: "上次被拒绝的操作：\(summary(lastRefusal))")) }
+        if let lastRefusal { lines.append(String(localized: "上次被拒绝的操作：\(lastRefusal.text)")) }
         if let volumes {
             lines.append("")
             lines.append(String(localized: "—— 外接卷 ——"))
@@ -256,6 +311,7 @@ public struct DiagnosticReport: Codable, Sendable {
             for (index, volume) in volumes.enumerated() {
                 let disk = volume.disk.map { String(localized: "盘\($0)") + " · " } ?? ""
                 lines.append("#\(index + 1) \(disk)\(volume.kind) · \(volume.mount) · \(volume.connection) · \(volume.size)")
+                if let write = volume.write { lines.append("   NTFS · " + write.text) }
             }
             if let diskErrors, !diskErrors.isEmpty {
                 lines.append("")
@@ -276,7 +332,7 @@ public struct DiagnosticReport: Codable, Sendable {
             if history.isEmpty { lines.append(none) }
             let stamp = Self.formatter(seconds: false)
             for item in history {
-                let parts = [item.purpose, item.phase, item.failure.map { "failure=" + $0 }, item.recoveryFailure.map { "recovery=" + $0 }]
+                let parts = [item.purpose, item.phase, item.failedAt.map { "failedAt=" + $0 }, item.failure.map { "failure=" + $0 }, item.recoveryFailure.map { "recovery=" + $0 }]
                 lines.append(stamp.string(from: item.time) + " " + parts.compactMap { $0 }.joined(separator: " · "))
             }
         }

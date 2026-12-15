@@ -490,3 +490,31 @@ struct MediaIdentityTests {
         #expect(autoVolume(fileSystem: "NTFS").isNTFS)
     }
 }
+
+extension AutoMountTests {
+    @Test func aTimedOutReadOnlyPartitionStaysMountedButNewCopyAndOtherDiskCanStart() async throws {
+        let (prefs, defaults, name) = preferences(); defer { defaults.removePersistentDomain(forName: name) }
+        try prefs.setAutomaticEnabled(true)
+        let a = autoVolume(), b = autoVolume(identity: .init(volumeUUID: "second", mediaUUID: "other", devicePath: "other"))
+        let engine = AutoEngine()
+        var started: [VolumeIdentity] = []
+        var copy: UUID?
+        let control = AutoMountController(preferences: prefs, engine: engine,
+            coordinator: MountCoordinator(engine: engine, resolver: AutoResolver(a), gate: DeviceOperationGate()),
+            helperEnable: { started.append($0.identity) })
+        control.recentTimeout = { $0.identity == a.identity }
+        control.writeRequest = { $0.identity == a.identity ? copy : nil }
+        control.reconcile([a, b]); try await waitForCompletion(control)
+        control.reconcile([a, b]); try await waitForCompletion(control)
+        #expect(started == [b.identity])
+        #expect(control.skippedAfterTimeout == [a.identity.connection])
+        copy = UUID()
+        control.reconcile([a, b]); try await waitForCompletion(control)
+        #expect(started == [b.identity, a.identity])
+        #expect(control.skippedAfterTimeout.isEmpty)
+        control.reconcile([])
+        let reconnected = autoVolume()
+        control.reconcile([reconnected]); try await waitForCompletion(control)
+        #expect(started.last == reconnected.identity)
+    }
+}

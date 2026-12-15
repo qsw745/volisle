@@ -130,9 +130,15 @@ public enum DiagnosticEvents {
     /// Indices into the already sanitized report. No device association is inferred:
     /// different volumes can be active in the same time interval.
     public static func mountEvidence(in lines: [Line]) -> [Int] {
-        enum Signal: Int, CaseIterable {
-            case record, timeout, safety, unavailable, begin, checkpoint, deadline, restore
-        }
+        let selected = mountSignals(in: lines)
+        return Signal.allCases.compactMap { selected[$0] }
+    }
+
+    enum Signal: Int, CaseIterable {
+        case record, timeout, safety, unavailable, begin, checkpoint, deadline, restore
+    }
+
+    static func mountSignals(in lines: [Line]) -> [Signal: Int] {
         var selected: [Signal: Int] = [:]
         for i in lines.indices.reversed() {
             let line = lines[i], text = line.message
@@ -182,7 +188,7 @@ public enum DiagnosticEvents {
                 }
             }
         }
-        return Signal.allCases.compactMap { selected[$0] }
+        return selected
     }
 
     /// Said on every operation and telling nothing: left out so the lines that matter stand out.

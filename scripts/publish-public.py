@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Never public: internal decisions, drafts, third parties' names, the store probe.
 EXCLUDE = [
     r'^docs/(handoff|marketing|product|superpowers|design)/',
+    r'^docs/testing/2026-12-15-读写反馈与截图\.md$',
     r'^docs/feasibility/商业SDK',
     r'^docs/release/(0\.3\.0-部署方案|签名账户核对|当前交付清单|正式发布状态|0\.2\.0-集中验收指南)\.md$',
     r'^scripts/mas-poc/',

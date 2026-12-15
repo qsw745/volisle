@@ -1,6 +1,6 @@
 location ^~ /volisle/feedback/ {
     if ($host != qisw.top) { return 404; }
-    client_max_body_size 2m;
+    client_max_body_size 4m;
     client_body_timeout 20s;
     access_log off;
     proxy_request_buffering off;

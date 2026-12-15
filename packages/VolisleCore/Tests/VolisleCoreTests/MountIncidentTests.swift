@@ -204,3 +204,125 @@ extension MountIncidentTests {
         init(_ handle: FileHandle) { self.handle = handle }
     }
 }
+
+extension MountIncidentTests {
+    @MainActor @Test func timeoutRestartGuardRequiresARecentMatchingRestoredWrite() throws {
+        let disk = try HelperDiskRequest(bsdName: "disk9s1", registryID: 7, byteCount: 1_000_000_000)
+        var op = HelperMountOperation(id: UUID(), disk: disk, ownerUID: 501, bootSession: "boot",
+                                      phase: .finished, restoreRequired: true)
+        op.purpose = .readWrite
+        op.failure = .mountTimedOut
+        let now = Date()
+        let history = [OperationHistory.Entry(op, at: now)]
+        func skip(_ offset: TimeInterval) -> Bool {
+            AutoMountController.shouldSkipAfterTimeout(op, history: history, now: now.addingTimeInterval(offset))
+        }
+        #expect(skip(30))
+        #expect(!skip(600))
+        #expect(!skip(-1))
+        var other = HelperMountOperation(id: UUID(), disk: disk, ownerUID: 501, bootSession: "boot",
+                                        phase: .finished, restoreRequired: true)
+        other.purpose = .readWrite
+        other.failure = .mountTimedOut
+        #expect(!AutoMountController.shouldSkipAfterTimeout(other, history: history))
+        op.recoveryFailure = .busy
+        #expect(!skip(30))
+        op.recoveryFailure = nil
+        op.phase = .restoring
+        #expect(!skip(30))
+        op.phase = .finished
+        op.failure = .ntfsDirty
+        #expect(!skip(30))
+    }
+
+    @Test func writeDiagnosisMatchesOnlyThisBootAndPartitionAndNeverExportsIdentity() throws {
+        let volume = VolumeSnapshot(identity: .init(volumeUUID: nil, mediaUUID: "hidden", devicePath: "/private",
+            mediaRegistryID: 701), bsdName: "disk99s3", name: "hidden", fileSystem: "ntfs", deviceName: "hidden",
+            totalBytes: nil, availableBytes: nil, mountURL: nil, mountState: .readOnly, isExternal: true, isProtected: false)
+        func operation(_ sequence: UInt64, boot: String = "boot-one", bsd: String = "disk99s3",
+                       registry: UInt64 = 701) throws -> HelperMountOperation {
+            let disk = try HelperDiskRequest(bsdName: bsd, registryID: registry, byteCount: 1_000_000_000)
+            var op = HelperMountOperation(id: UUID(), disk: disk, ownerUID: 501, bootSession: boot,
+                                          phase: .finished, restoreRequired: true)
+            op.purpose = .readWrite; op.sequence = sequence
+            op.failure = .mountTimedOut; op.failedAt = .mountingWrite
+            return op
+        }
+        var check = try operation(7)
+        check.purpose = nil
+        let unrelated = try [operation(6, boot: "old"), operation(5, bsd: "disk99s2"), operation(4, registry: 702), check]
+        #expect(MountCycles.latestWrite(for: volume, records: unrelated, boot: "boot-one") == nil)
+        let timeout = try operation(2)
+        let records = unrelated + [timeout]
+        #expect(MountCycles.latestWrite(for: volume, records: records, boot: nil) == nil)
+        let match = MountCycles.latestWrite(for: volume, records: records, boot: "boot-one")
+        #expect(match == timeout)
+        var success = try operation(3)
+        success.failedAt = nil; success.failure = nil
+        #expect(MountCycles.latestWrite(for: volume, records: records + [success], boot: "boot-one") == success)
+        let report = DiagnosticReport(volumes: [volume], diskServiceRunning: true,
+            engine: .init(available: true, finderReadWrite: true, reason: "hidden"), history: [.init(timeout)],
+            writeStatus: { _ in .init(verified: false, automatic: true, skippedAfterTimeout: true,
+                                       previousUnreadableRecord: true, operation: match) })
+        let json = String(decoding: try report.jsonData(), as: UTF8.self)
+        for output in [report.text, json] {
+            for word in ["hidden", "boot-one", "disk99", "/private", timeout.id.uuidString] {
+                #expect(!output.contains(word))
+            }
+            #expect(output.contains("mountTimedOut") && output.contains("mountingWrite"))
+        }
+        #expect(report.text.contains("previousCheck=unreadableRecord"))
+        #expect(report.text.contains("autoRetry=skippedAfterTimeout"))
+        #expect(report.text.contains("finished · failedAt=mountingWrite · failure=mountTimedOut"))
+    }
+
+    @Test func failedFileRecordAndIoErrorsOverrideRetryAdviceWithoutHidingTimeout() {
+        var input = DiskReadiness.Inputs(helper: .connected, fullDiskAccess: true, extensionAvailable: true,
+            extensionReason: "", isNTFS: true, mountState: .readOnly, writable: false,
+            lastFailure: .mountTimedOut, previousUnreadableRecord: true, skippedAfterTimeout: true)
+        var items = DiskReadiness.items(input)
+        #expect(items.first { $0.id == "disk" }?.detail == CheckMarkerRefusal.unreadableMessage)
+        #expect(items.last?.action == .exportDiagnostics && items.last?.detail.contains("超时") == true)
+        input.lastFailure = .ntfsDirty
+        #expect(DiskReadiness.items(input).last?.action == .exportDiagnostics)
+        input.previousUnreadableRecord = false
+        #expect(DiskReadiness.items(input).last?.action == .checkOnMac)
+        input.lastFailure = .mountFailed
+        input.fullDiskAccess = false
+        items = DiskReadiness.items(input)
+        #expect(items.last?.action != .retry)
+        #expect(items.first { $0.id == "access" }?.action == .fullDiskAccess)
+        input.writable = true
+        #expect(DiskReadiness.items(input).last?.status == .ok)
+    }
+}
+
+extension MountIncidentTests {
+    @Test func legacyCaseShowsIndependentCluesWithoutCountingTheSameTimeoutTwice() throws {
+        let disk = try HelperDiskRequest(bsdName: "disk9s1", registryID: 7, byteCount: 1_000_000_000)
+        func entry(_ failure: HelperDiskFailure) -> OperationHistory.Entry {
+            var op = HelperMountOperation(id: UUID(), disk: disk, ownerUID: 501, bootSession: "test",
+                                          phase: .finished, restoreRequired: true)
+            op.purpose = .readWrite
+            op.failure = failure
+            return .init(op)
+        }
+        var report = DiagnosticReport(volumes: [], diskServiceRunning: true,
+            engine: .init(available: true, finderReadWrite: true, reason: ""),
+            history: [entry(.mountTimedOut), entry(.mountTimedOut), entry(.mountTimedOut), entry(.mountFailed), entry(.ntfsDirty)])
+        report.events = ["inconsistent record 123: record unreadable", "mount: Probing resource: com.apple.extensionKit.errorDomain error 2",
+                         "mount 超过 45 秒未返回", "归类=mountTimedOut 原因=mountTimedOut"].map {
+            .init(time: Date(), source: "helper", level: "error", message: $0)
+        }
+        let hints = try #require(report.writeClues)
+        for part in ["3 次", "不同分区", "文件记录读取失败", "扩展调用异常", "NTFS 需要检查"] {
+            #expect(hints.contains(part))
+        }
+        #expect(!hints.contains("123"))
+        #expect(report.text.contains(hints))
+        var fresh = DiagnosticReport(volumes: [], diskServiceRunning: true,
+            engine: .init(available: true, finderReadWrite: true, reason: ""))
+        fresh.events = [.init(time: Date(), source: "app", level: "error", message: "record unreadable")]
+        #expect(fresh.writeClues == nil)
+    }
+}
