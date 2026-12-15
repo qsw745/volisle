@@ -315,7 +315,9 @@ actor HelperMountCycleService {
             try change(id, to: .restoring)
             if current.isWrite {
                 guard let writable = backend as? any HelperWritableMountBackend else { throw HelperDiskFailure.unavailable }
+                if current.failure == .mountTimedOut { cycleFailureLog.notice("NTFS mount: restoring") }
                 try await writable.restoreWrite(operations[id]!)
+                if current.failure == .mountTimedOut { cycleFailureLog.notice("NTFS mount: restoreCompleted") }
             } else { try await backend.restore(current.disk, originallyMounted: current.restoreRequired) }
             operations[id]?.recoveryFailure = nil
             try change(id, to: .finished)

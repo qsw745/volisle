@@ -3,6 +3,11 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.20 · 2026 年 12 月 15 日</h2><ul>
+<li>关闭“显示其他格式的磁盘”后，侧栏和菜单栏只显示 NTFS 和已识别的 BitLocker 磁盘。此设置不影响访达中的磁盘和文件。</li>
+<li>诊断预览打开后先显示磁盘和组件状态，后台读取最近 24 小时的日志。关闭窗口会取消读取。</li>
+<li>运行日志按时间从新到旧排列，支持搜索和只看错误。复制、导出文本或 JSON 都会保留完整报告。</li>
+</ul>
 <h2>0.9.19 · 2026 年 12 月 14 日</h2><ul>
 <li>精简设置页面，常用选项和说明放在一起。通用页会根据开关状态提示如何查看其他格式的磁盘。</li>
 <li>在“外观”中可直接切换浅色和深色。拖动滑杆或点加减号可逐磅调整字号，点字号数值仍可选择四档预设。</li>

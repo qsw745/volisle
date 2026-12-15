@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import CryptoKit
 
 /// The Mac-side answer to a disk that is read-only only because NTFS marks it
@@ -23,6 +24,41 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
             String(localized: "磁盘处理已完成，但系统未能重新挂载这块盘。请先导出诊断，不要重复修复。") + "\n" + reason
         case .staleEntries(let detail):
             String(localized: "检查发现这块盘的文件夹里有已经打不开的条目（失效的目录条目），没有做任何修改。盘里的文件仍可以只读打开和拷出。") + "\n" + String(localized: "技术信息：\(detail)")
+        }
+    }
+}
+
+/// A lost reply does not mean the privileged operation has stopped. Only
+/// remount after a definite result, and never treat a failed remount as success.
+enum MaintenanceRemount {
+    static func completionUnknown<T>(_ result: Result<T, any Error>) -> Bool {
+        guard case .failure(let error) = result, let failure = error as? HelperServiceError else { return false }
+        return [.timedOut, .unavailable, .invalidReply].contains(failure)
+    }
+
+    static var unconfirmed: CheckMarkerError {
+        .failed(String(localized: "无法确认后台是否已完成。这块盘保持未挂载，请保持连接，不要重复修复、强制结束后台或直接拔盘。请在“设置与诊断 → 支持”中导出诊断并联系支持。"))
+    }
+
+    static func finish<T>(_ result: Result<T, any Error>, mounted: (status: Int32, output: String)) throws(CheckMarkerError) -> T {
+        if mounted.status != 0 {
+            Logger(subsystem: "top.qisw.volisle", category: "maintenance")
+                .error("检查或修复后重新挂载失败，状态=\(mounted.status, privacy: .public)")
+        }
+        switch result {
+        case .success(let value):
+            guard mounted.status == 0 else { throw .remountFailed(mounted.output) }
+            return value
+        case .failure(let error):
+            let refusal = error as? CheckMarkerRefusal
+            // The stale-entry offer assumes the disk is readable again.
+            if mounted.status == 0, let refusal, refusal.isStaleEntry { throw .staleEntries(refusal.detail) }
+            var reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if mounted.status != 0 {
+                reason += "\n" + String(localized: "系统也未能重新挂载这块盘。请保持连接并导出诊断。") + "\n" + mounted.output
+            }
+            if refusal?.unreadableRecord == true { throw .unreadableRecord(reason) }
+            throw .failed(reason)
         }
     }
 }
@@ -56,8 +92,7 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
         (try? SystemMountRecord.current().contains { $0.source == "/dev/" + bsdName }) ?? true
     }
 
-    /// Unmounts, checks and clears, then mounts the partition again whatever
-    /// the outcome. Returns the files and folders checked (0: it was not marked).
+    /// Unmounts, checks and clears, then remounts only after a definite result. Returns the files and folders checked (0: it was not marked).
     public func run(partition bsd: String) async throws(CheckMarkerError) -> Int64 {
         guard Self.applies(toPartition: bsd) else { throw .unsupported }
         guard !isWorking else { throw .failed(String(localized: "已有检查正在进行。")) }
@@ -66,14 +101,9 @@ public enum CheckMarkerError: Error, Equatable, LocalizedError {
         if isMounted(bsd), let reason = await unmount(bsd) { throw .unmountFailed(reason) }
         let result: Result<Int64, any Error>
         do { result = .success(try await clear(bsd)) } catch { result = .failure(error) }
-        _ = await runner.run(Self.diskutil, ["mount", bsd])
-        switch result {
-        case .success(let items): return items
-        case .failure(let refusal as CheckMarkerRefusal) where refusal.isStaleEntry: throw .staleEntries(refusal.detail)
-        case .failure(let refusal as CheckMarkerRefusal) where refusal.unreadableRecord:
-            throw .unreadableRecord(refusal.localizedDescription)
-        case .failure(let error): throw .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-        }
+        guard !MaintenanceRemount.completionUnknown(result) else { throw MaintenanceRemount.unconfirmed }
+        let mounted = await runner.run(Self.diskutil, ["mount", bsd])
+        return try MaintenanceRemount.finish(result, mounted: mounted)
     }
 
     /// Spotlight or another reader may briefly hold the volume: retry a few times.

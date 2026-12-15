@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(CopySleepGuard.key) private var keepAwakeWhileCopying = true
     @State private var language = AppLanguage.current
     @State private var askingToReopen = false
+    @Environment(\.openWindow) private var openWindow
     @State private var diagnostics: DiagnosticPresentation?
     @State private var loginEnabled = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -77,6 +78,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .id(page)
         }
+        .modifier(SettingsTitleBar())
         .task { await refreshRuntime(); loginEnabled = SMAppService.mainApp.status == .enabled }
         .sheet(item: $diagnostics) { DiagnosticsView(report: $0.report, models: $0.models) }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in
@@ -188,7 +190,7 @@ struct SettingsView: View {
         if SetupProgress(helper: helperService, engine: engineStatus).isComplete {
             Section {
                 Label {
-                    Text("已完成设置，插入磁盘即可使用。")
+                    Text("后台组件和文件系统扩展已启用。")
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
@@ -207,6 +209,11 @@ struct SettingsView: View {
                     Button("重新检查") { Task { await engineStatus.refresh() } }
                         .fixedSize()
                         .disabled(engineStatus.isChecking)
+                }
+                if let operation = mountCycle.latestOperation, operation.isWrite {
+                    let invocation = MountInvocation(writable: operation.phase == .writeMounted && operation.failure == nil,
+                                                     failure: operation.failure)
+                    LabeledContent("最近读写挂载", value: invocation.title)
                 }
                 LabeledContent("后台组件", value: helperService.summary)
                 HStack {
@@ -274,7 +281,15 @@ struct SettingsView: View {
     @ViewBuilder private var supportSections: some View {
         Section("帮助与反馈") {
             websiteRow("获得帮助", icon: "questionmark.circle", destination: .help)
-            websiteRow("提交反馈", icon: "exclamationmark.bubble", destination: .feedback)
+            Button { openWindow(id: "feedback") } label: {
+                HStack {
+                    actionLabel("提交反馈", icon: "exclamationmark.bubble")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         Section {
             HStack {
@@ -288,7 +303,7 @@ struct SettingsView: View {
                 .fixedSize()
             }
         } footer: {
-            Text("报告仅保存在本机，包含近 24 小时的运行记录。已隐去路径、名称和标识，不含文件内容。").settingsNote()
+            Text("报告包含近 24 小时的运行记录，已隐去路径、名称和标识。提交反馈时可预览或取消附带诊断。").settingsNote()
         }
     }
 
@@ -355,6 +370,38 @@ struct SettingsView: View {
         } catch {
             loginEnabled = SMAppService.mainApp.status == .enabled
             loginError = String(localized: "设置未生效，请使用签名安装版，或在系统设置中检查登录项。")
+        }
+    }
+}
+
+private struct SettingsTitleBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(WindowStyle())
+            .toolbar {
+                let title = ToolbarItem(placement: .principal) {
+                    Text("盘屿设置").font(.system(size: 15, weight: .semibold))
+                }
+                if #available(macOS 26, *) {
+                    title.sharedBackgroundVisibility(.hidden)
+                } else {
+                    title
+                }
+            }
+    }
+
+    // Settings defaults to the tall preferences toolbar when it has a principal item.
+    // Keep the native window controls and title metadata, drawing only one centered label.
+    private struct WindowStyle: NSViewRepresentable {
+        func makeNSView(context: Context) -> Anchor { Anchor() }
+        func updateNSView(_ nsView: Anchor, context: Context) {}
+
+        final class Anchor: NSView {
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                window?.toolbarStyle = .unifiedCompact
+                window?.titleVisibility = .hidden
+            }
         }
     }
 }

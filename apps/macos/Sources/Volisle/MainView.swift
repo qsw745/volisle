@@ -138,7 +138,7 @@ struct MainView: View {
             ?? (external.count == 1 ? external.first?.bsdName : nil)
         guard let bsd, CheckMarkerClearer.applies(toPartition: bsd) else { return nil }
         let known = discovery.volumes.first { $0.bsdName == bsd }
-        return CheckMarkerTarget(bsdName: bsd, name: known?.name ?? bsd, volumeUUID: known?.identity.volumeUUID,
+        return CheckMarkerTarget(bsdName: bsd, name: known?.name ?? bsd,
                                  markHalfWritten: bottomMessage == HelperDiskFailure.markHalfWritten.errorDescription, identity: known?.identity)
     }
     /// The last refused operation on this disk: its own session's, or the
@@ -164,7 +164,7 @@ struct MainView: View {
         return checkTarget(for: volume)
     }
     private func checkTarget(for volume: VolumeSnapshot) -> CheckMarkerTarget {
-        CheckMarkerTarget(bsdName: volume.bsdName, name: volume.name, volumeUUID: volume.identity.volumeUUID,
+        CheckMarkerTarget(bsdName: volume.bsdName, name: volume.name,
                           markHalfWritten: refusal(for: volume)?.failure == .markHalfWritten, identity: volume.identity)
     }
     private func diskRow(_ volume: VolumeSnapshot) -> some View {
@@ -300,6 +300,7 @@ struct MainView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .clipped()
             .safeAreaInset(edge: .bottom) {
                 if let message = bottomMessage {
                     HStack(alignment: .top, spacing: 8) {
@@ -340,8 +341,11 @@ struct MainView: View {
                     }.readingFont(.callout).padding(14).background(.bar)
                 }
             }
-
+            // Let the native split divider continue through the title bar. The system
+            // toolbar background overlaps it, so draw the hairline only in the detail column.
+            .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
         }
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
             ToolbarItem {
                 Button("刷新", systemImage: "arrow.clockwise") { discovery.refresh(); Task { await engineStatus.refresh() } }
@@ -613,23 +617,18 @@ struct MainView: View {
     }
     private func clearCheckMarker(_ volume: CheckMarkerTarget) async {
         do {
-            guard let identity = volume.identity, discovery.volumes.contains(where: {
-                $0.bsdName == volume.bsdName && $0.identity == identity
-            }) else { throw VolumeError.identityChanged }
+            guard let identity = volume.identity, let current = discovery.revalidate(identity),
+                  current.bsdName == volume.bsdName, CheckMarkerClearer.applies(to: current) else {
+                throw VolumeError.identityChanged
+            }
             let items = try await markerClearer.run(partition: volume.bsdName)
-            checkWarnings.setUnreadable(false, for: identity)
+            // Zero means the marker was absent, not that a record walk succeeded.
+            if items > 0 { checkWarnings.setUnreadable(false, for: identity) }
             autoMount.clearMessage()
             markerResult = items > 0
                 ? String(localized: "已检查 \(items) 个文件和文件夹，没有发现问题，已清除“需要检查”标记。")
                 : String(localized: "这块盘没有“需要检查”标记，无需处理。")
-            // The partition was mounted again; turn writing back on like the button
-            // does. No discovery.refresh(): that would issue new connection IDs
-            // and make automatic writing retry. The mount event updates the list.
-            try? await Task.sleep(for: .seconds(2))
-            if let fresh = discovery.volumes.first(where: { $0.bsdName == volume.bsdName && (volume.volumeUUID == nil || $0.identity.volumeUUID == volume.volumeUUID) }),
-               DailyWriteAvailability.allows(fresh) {
-                await mountCycle.startWrite(fresh, resolver: discovery)
-            }
+            if !checkWarnings.contains(identity) { await writeAfterRecovery(volume) }
         } catch CheckMarkerError.unreadableRecord(let message) {
             if let identity = volume.identity { checkWarnings.setUnreadable(true, for: identity) }
             operationError = message
@@ -642,15 +641,13 @@ struct MainView: View {
         }
     }
 
-    /// After "Recover on This Mac": the partition was mounted again by the
-    /// system; turn writing back on as the button does (no refresh, which would
-    /// issue new connection IDs).
+    /// A BSD name can be reused while maintenance or automount is in flight.
+    /// Revalidate the original connection before asking for a write session.
     private func writeAfterRecovery(_ target: CheckMarkerTarget) async {
-        try? await Task.sleep(for: .seconds(2))
-        if let fresh = discovery.volumes.first(where: { $0.bsdName == target.bsdName && (target.volumeUUID == nil || $0.identity.volumeUUID == target.volumeUUID) }),
-           DailyWriteAvailability.allows(fresh) {
-            await mountCycle.startWrite(fresh, resolver: discovery)
-        }
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        guard let identity = target.identity, let fresh = discovery.revalidate(identity),
+              target.canResumeWriting(on: fresh), DailyWriteAvailability.allows(fresh) else { return }
+        await mountCycle.startWrite(fresh, resolver: discovery)
     }
 
     private func eject(_ volume: VolumeSnapshot) {
@@ -1036,9 +1033,14 @@ func formatBytes(_ value: Int64?) -> String {
 struct CheckMarkerTarget: Equatable {
     let bsdName: String
     let name: String
-    let volumeUUID: String?
     /// The "needs check" mark reached only one of its two places: the check
     /// first writes it to the other, which the confirmation has to say.
     var markHalfWritten = false
     var identity: VolumeIdentity?
+
+    @MainActor func canResumeWriting(on volume: VolumeSnapshot) -> Bool {
+        guard let identity, identity.mediaRegistryID != nil else { return false }
+        return volume.identity == identity && volume.bsdName == bsdName &&
+            volume.mountState == .readOnly && volume.foreignDriver == nil && CheckMarkerClearer.applies(to: volume)
+    }
 }

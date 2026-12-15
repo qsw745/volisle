@@ -1,0 +1,10 @@
+盘屿 0.9.21 · Volisle 0.9.21
+
+· 提交反馈时可先预览并选择是否附带脱敏诊断。长日志优先保留关键错误，打开反馈表单后由你确认提交。
+· 诊断中分别显示扩展启用情况和最近读写挂载结果，记录挂载阶段，减少大量错误输出造成的超时。
+· 检查或修复后，如果未能确认后台已完成或系统重新挂载失败，盘屿会提示你并停止后续自动读写。恢复读写前会重新核对分区。
+· 调整设置窗口标题栏高度，修正主窗口分隔线对齐。
+· Preview and optionally include redacted diagnostics in the feedback form. Long logs prioritize key errors. You decide when to submit.
+· Diagnostics distinguishes extension availability from the last read-write mount result. Mount stages are logged, and verbose errors are less likely to cause timeouts.
+· After a check or repair, Volisle stops if completion is uncertain or remounting fails. It verifies the partition again before resuming write access.
+· Adjusted the Settings title bar and aligned the main window divider.

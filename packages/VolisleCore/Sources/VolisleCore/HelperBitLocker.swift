@@ -368,6 +368,43 @@ enum HelperBitLockerService {
 }
 
 /// `launchctl asuser …`: mount inside the requesting user's login context.
+/// Drain stderr while mount runs. A full pipe otherwise blocks the child
+/// before it can exit. Keep the first refusal and the final system error,
+/// dropping partial lines at the split (they can start inside a volume key).
+struct MountErrorOutput {
+    private static let limit = 16384
+    private var bytes = Data()
+    private(set) var truncated = false
+
+    mutating func append(_ part: Data) {
+        bytes.append(part)
+        if bytes.count > Self.limit {
+            truncated = true
+            bytes = bytes.prefix(Self.limit / 2) + bytes.suffix(Self.limit / 2)
+        }
+    }
+
+    mutating func drain(_ handle: FileHandle) {
+        // Nonblocking and bounded even if a surviving child keeps writing.
+        var buffer = [UInt8](repeating: 0, count: Self.limit)
+        for _ in 0..<64 {
+            let count = Darwin.read(handle.fileDescriptor, &buffer, Self.limit)
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { break }
+            append(Data(buffer.prefix(count)))
+        }
+    }
+
+    var text: String {
+        if !truncated { return HelperLaunchctl.redacted(String(decoding: bytes, as: UTF8.self)) }
+        let first = bytes.prefix(Self.limit / 2)
+        let last = bytes.suffix(Self.limit / 2)
+        let head = first.prefix(upTo: first.lastIndex(of: 10) ?? first.startIndex)
+        let tail = last.drop(while: { $0 != 10 })
+        return HelperLaunchctl.redacted(String(decoding: head, as: UTF8.self) + "\n…\n" + String(decoding: tail, as: UTF8.self))
+    }
+}
+
 enum HelperLaunchctl {
     /// A mount that never returns (a disk that stopped answering, a stuck file
     /// system module) must not hold the helper's only operation slot for ever:
@@ -397,13 +434,23 @@ enum HelperLaunchctl {
             process.standardInput = FileHandle.nullDevice; process.standardOutput = FileHandle.nullDevice
             let errors = Pipe()
             process.standardError = errors
+            let reader = errors.fileHandleForReading
+            let fd = reader.fileDescriptor
+            let flags = fcntl(fd, F_GETFL)
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                continuation.resume(throwing: HelperDiskFailure.mountFailed)
+                return
+            }
+            let output = OSAllocatedUnfairLock(initialState: MountErrorOutput())
+            reader.readabilityHandler = { handle in output.withLock { $0.drain(handle) } }
             process.terminationHandler = { p in
-                // A surviving child can still have stderr open. Never wait for
-                // more bytes after the supervised process has already exited.
-                let fd = errors.fileHandleForReading.fileDescriptor
-                _ = fcntl(fd, F_SETFL, O_NONBLOCK)
-                let text = redacted(String(decoding: (try? errors.fileHandleForReading.read(upToCount: 16384)) ?? Data(), as: UTF8.self))
-                FileHandle.standardError.write(Data(text.utf8))
+                reader.readabilityHandler = nil
+                let final = output.withLock { state in
+                    state.drain(reader)
+                    return state
+                }
+                let text = final.text
+                if !final.truncated { FileHandle.standardError.write(Data(text.utf8)) }
                 if p.terminationStatus != 0 || p.terminationReason != .exit {
                     // mount's own words (no file names): which step of the system mount failed.
                     let lines = text.split(separator: "\n").suffix(3).joined(separator: " | ")
@@ -418,7 +465,11 @@ enum HelperLaunchctl {
                 }
                 else { continuation.resume() }
             }
-            do { try process.run() } catch { continuation.resume(throwing: error); return }
+            do { try process.run() } catch {
+                reader.readabilityHandler = nil
+                continuation.resume(throwing: error)
+                return
+            }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + deadline) { [weak process] in
                 guard let process, expired.withLock({ flag in
                     guard process.isRunning else { return false }

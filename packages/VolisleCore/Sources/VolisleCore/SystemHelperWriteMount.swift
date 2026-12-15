@@ -253,11 +253,13 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             else { try await mount() }
         } catch let failure as HelperDiskFailure { throw failure }
         catch { throw HelperDiskFailure.mountFailed }
+        Self.mountLog.notice("NTFS mount: verifying")
         // A just-inserted disk can still be finishing macOS's own read-only
         // automount, which then lands beside this mount (two mounts, one device).
         if !operation.restoreRequired { try await settleNativeAutomount(disk, keeping: path) }
         _ = try validate(disk, owner: operation.ownerUID)
         if let failure = Self.writeMountOutcome(try mounts(disk), path: path) { throw failure }
+        Self.mountLog.notice("NTFS mount: verified")
     }
     static let automountSettleChecks = 24  // × 250 ms; the observed late automount took about 3 s
     private func settleNativeAutomount(_ disk: HelperDiskRequest, keeping path: String) async throws {
@@ -508,7 +510,21 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             try giveBack()
         }
     }
+    private static let mountLog = Logger(subsystem: "top.qisw.volisle.helper", category: "mount")
+
     private func run(_ arguments: [String], environment: [String: String]) async throws {
-        try await HelperLaunchctl.run(arguments, environment: environment, deadline: HelperLaunchctl.writeTimeout)
+        let start = DispatchTime.now()
+        Self.mountLog.notice("NTFS mount: begin")
+        var result = "returned"
+        defer {
+            let elapsed = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+            Self.mountLog.notice("NTFS mount: \(result, privacy: .public) elapsedMs=\(elapsed, privacy: .public)")
+        }
+        do {
+            try await HelperLaunchctl.run(arguments, environment: environment, deadline: HelperLaunchctl.writeTimeout)
+        } catch {
+            result = error as? HelperDiskFailure == .mountTimedOut ? "timeout" : "failed"
+            throw error
+        }
     }
 }

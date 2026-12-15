@@ -146,9 +146,13 @@ import Foundation
     @Test func failedRemountDoesNotHideRecoveryFailure() async {
         let recoverer = WindowsLogRecoverer(runner: RecordingRunner(mountStatus: 1), isMounted: { _ in true },
             recover: { _ in throw HelperDiskFailure.windowsLogReplayRestored })
-        await #expect(throws: CheckMarkerError.failed(HelperDiskFailure.windowsLogReplayRestored.errorDescription!)) {
-            try await recoverer.recover(partition: "disk8s3", answer: .whileRunning)
-        }
+        do {
+            _ = try await recoverer.recover(partition: "disk8s3", answer: .whileRunning)
+            Issue.record("不能报告恢复成功")
+        } catch .failed(let reason) {
+            #expect(reason.hasPrefix(HelperDiskFailure.windowsLogReplayRestored.errorDescription!))
+            #expect(reason.hasSuffix("injected command result"))
+        } catch { Issue.record("丢失原始恢复错误") }
     }
 
     @Test func anInterruptedReplyLeavesTheDeviceHeldForVerification() async {

@@ -108,13 +108,81 @@ public enum DiagnosticEvents {
             if let last = lines.last, last.source == line.source, last.level == line.level, last.message == line.message {
                 lines[lines.count - 1].repeats = (last.repeats ?? 1) + 1
             } else {
-                if lines.count == 2 * limit { lines.removeFirst(limit) }
+                if lines.count == 2 * limit { lines = retained(lines) }
                 lines.append(line)
             }
         }
-        return Recent(lines: Array(lines.suffix(limit)), errors: models.isEmpty ? nil : models.map {
+        return Recent(lines: retained(lines), errors: models.isEmpty ? nil : models.map {
             $0.isEmpty ? nil : DiskHealth.summarize(io, model: $0)
         })
+    }
+
+    /// A burst of retries must not displace the original reason writing was refused.
+    /// Keep one example per signal, plus the newest records, still in time order.
+    static func retained(_ lines: [Line]) -> [Line] {
+        guard lines.count > limit else { return lines }
+        let reserved = Set(mountEvidence(in: lines))
+        if reserved.isEmpty { return Array(lines.suffix(limit)) }
+        let recent = lines.indices.reversed().lazy.filter { !reserved.contains($0) }
+        return reserved.union(recent.prefix(limit - reserved.count)).sorted().map { lines[$0] }
+    }
+
+    /// Indices into the already sanitized report. No device association is inferred:
+    /// different volumes can be active in the same time interval.
+    public static func mountEvidence(in lines: [Line]) -> [Int] {
+        enum Signal: Int, CaseIterable {
+            case record, timeout, safety, unavailable, begin, checkpoint, deadline, restore
+        }
+        var selected: [Signal: Int] = [:]
+        for i in lines.indices.reversed() {
+            let line = lines[i], text = line.message
+            guard line.source == "helper" else { continue }
+            let signal: Signal
+            if text.contains("record unreadable") || text.contains("read failed at record") {
+                signal = .record
+            } else if text.contains("mountTimedOut") {
+                signal = .timeout
+            } else if text.contains("ntfsDirty") || text.contains("windowsHibernated") ||
+                        text.contains("windowsLogUnclean") || text.contains("interruptedWrite") ||
+                        text.contains("markHalfWritten") || text.contains("inconsistent record") {
+                signal = .safety
+            } else if text.contains("extensionKit.errorDomain") || text.contains("extensionUnavailable") ||
+                        text.contains("File system named volisle not found") {
+                signal = .unavailable
+            } else if text.hasPrefix("NTFS mount: timeout ") || text.hasPrefix("mount 超过") {
+                signal = .deadline
+            } else if text == "NTFS mount: restoreCompleted" || text.hasPrefix("恢复失败：") {
+                signal = .restore
+            } else { continue }
+            if selected[signal] == nil { selected[signal] = i }
+        }
+        // Only highlight stages from an unambiguous helper interval. There is
+        // no per-device ID in the exported log and older builds lack boundaries.
+        if let end = selected[.deadline], lines[end].message.hasPrefix("NTFS mount: timeout ") {
+            var active = 0
+            var start: Int?
+            for i in 0..<end where lines[i].source == "helper" {
+                let text = lines[i].message, count = lines[i].repeats ?? 1
+                if text.hasPrefix("后台组件已启动") {
+                    active = 0
+                    start = nil
+                } else if text == "NTFS mount: begin" {
+                    start = active == 0 && count == 1 ? i : nil
+                    active += count
+                } else if text.hasPrefix("NTFS mount: returned ") || text.hasPrefix("NTFS mount: failed ") ||
+                            text.hasPrefix("NTFS mount: timeout ") {
+                    active = max(0, active - count)
+                }
+            }
+            if active == 1, let start, lines[end].repeats == nil,
+               (0...60).contains(lines[end].time.timeIntervalSince(lines[start].time)) {
+                selected[.begin] = start
+                selected[.checkpoint] = lines[start..<end].lastIndex {
+                    $0.source == "extension" && $0.message.hasPrefix("FSKit stage=")
+                }
+            }
+        }
+        return Signal.allCases.compactMap { selected[$0] }
     }
 
     /// Said on every operation and telling nothing: left out so the lines that matter stand out.

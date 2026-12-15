@@ -101,12 +101,21 @@ public enum DiskReadiness {
 
     private static func fileSystemExtension(_ inputs: Inputs) -> Item {
         let title = String(localized: "文件系统扩展“盘屿 NTFS”")
-        if inputs.extensionAvailable && inputs.lastFailure == .extensionUnavailable && !inputs.writable {
-            return .init(id: "extension", title: title, status: .note,
-                         detail: String(localized: "扩展已启用，但上次挂载时系统未能调用它。"), action: nil)
-        }
-        guard !inputs.extensionAvailable else {
-            return .init(id: "extension", title: title, status: .ok, detail: String(localized: "已开启。"), action: nil)
+        if inputs.extensionAvailable {
+            let invocation = MountInvocation(writable: inputs.writable, failure: inputs.lastFailure)
+            switch invocation {
+            case .unavailable:
+                return .init(id: "extension", title: title, status: .note,
+                             detail: String(localized: "扩展已启用，但上次挂载时系统未能调用它。"), action: nil)
+            case .timedOut:
+                return .init(id: "extension", title: title, status: .note,
+                             detail: String(localized: "扩展已启用，但上次挂载超时，无法确认扩展是否完成调用。"), action: nil)
+            case .verified, .refused:
+                return .init(id: "extension", title: title, status: .ok, detail: invocation.title, action: nil)
+            case .unconfirmed:
+                return .init(id: "extension", title: title, status: .ok,
+                             detail: String(localized: "已启用，尚未确认这块盘的读写挂载。"), action: nil)
+            }
         }
         return .init(id: "extension", title: title, status: .problem,
                      detail: inputs.extensionReason + " " + String(localized: "在“系统设置 → 通用 → 登录项与扩展 → 文件系统扩展”中打开“盘屿 NTFS”（有的系统显示为“Volisle NTFS”）。"),

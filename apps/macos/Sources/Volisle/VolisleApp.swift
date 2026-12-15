@@ -4,6 +4,7 @@ import VolisleCore
 
 struct VolisleApp: App {
     @NSApplicationDelegateAdaptor(UpdateAppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
     @State private var updates: AppUpdates
     @State private var selection: VolumeIdentity?
     @State private var bitLocker = BitLockerController()
@@ -131,13 +132,25 @@ struct VolisleApp: App {
             }
             CommandGroup(replacing: .help) {
                 Link("盘屿帮助", destination: WebsiteLink.help.url)
-                Link("提交反馈…", destination: WebsiteLink.feedback.url)
+                Button("提交反馈…") { openWindow(id: "feedback") }
                 Divider()
                 Link("请我喝杯奶茶…", destination: WebsiteLink.support.url)
             }
             CommandGroup(after: .newItem) {
             Button("刷新磁盘") { discovery.refresh() }.keyboardShortcut("r").disabled(!mountCycle.holdsNothing || !actions.activeDevices.isEmpty || !autoMount.activeConnections.isEmpty || !manualMount.activeDevices.isEmpty)
         } }
+        Window("提交反馈", id: "feedback") {
+            FeedbackView {
+                let snapshot = DiagnosticReport.snapshot(discovery: discovery, engineStatus: engineStatus,
+                    mountCycle: mountCycle, helperService: helperService, autoMount: autoMount)
+                return await snapshot.collectingLogs(models: DiagnosticReport.diskModels(discovery.volumes))
+            }
+            .interfaceStyle()
+            .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
         Settings {
             SettingsView(discovery: discovery, engineStatus: engineStatus, autoMount: autoMount,
                          helperService: helperService, mountCycle: mountCycle, updates: updates, refreshRuntime: { await runtime.refresh() })

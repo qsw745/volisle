@@ -338,16 +338,11 @@ public enum HelperStaleEntryClient {
         if isMounted(bsd), let reason = await unmount(bsd) { throw .unmountFailed(reason) }
         let result: Result<T, any Error>
         do { result = .success(try await body()) } catch { result = .failure(error) }
-        // No answer in time: the helper may still be writing. Mounting now would
-        // put the file system on top of it; leave the disk unmounted.
-        if case .failure(let error) = result, error as? HelperServiceError == .timedOut {
-            throw .failed(String(localized: "后台组件还在处理这块盘，请不要拔下它。等几分钟后在盘屿里点“刷新”；仍然没有挂上时，拔下后重新插入。"))
+        if MaintenanceRemount.completionUnknown(result) {
+            throw MaintenanceRemount.unconfirmed
         }
-        _ = await runner.run(Self.diskutil, ["mount", bsd])
-        switch result {
-        case .success(let value): return value
-        case .failure(let error): throw .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-        }
+        let mounted = await runner.run(Self.diskutil, ["mount", bsd])
+        return try MaintenanceRemount.finish(result, mounted: mounted)
     }
 
     private func unmount(_ bsd: String) async -> String? {

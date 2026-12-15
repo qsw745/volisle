@@ -3,6 +3,11 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.20 · December 15, 2026</h2><ul>
+<li>Turn off “Show disks with other formats” to show only NTFS and recognized BitLocker disks in the sidebar and menu bar. Finder is unaffected.</li>
+<li>Diagnostics now shows disk and component status while the last 24 hours of logs load in the background. Closing the preview cancels the read.</li>
+<li>Search the activity log or show errors only, with the newest entries first. Copying and exporting as text or JSON always include the full report.</li>
+</ul>
 <h2>0.9.19 · December 14, 2026</h2><ul>
 <li>Settings now groups related controls and descriptions. General shows how to find disks with other formats when they are hidden.</li>
 <li>Switch between light and dark modes in Appearance. Use the slider or the minus and plus buttons to adjust text in one-point steps. Click the size to choose a preset.</li>

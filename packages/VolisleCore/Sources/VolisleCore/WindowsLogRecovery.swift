@@ -304,21 +304,13 @@ public enum WindowsUnplugAnswer: String, CaseIterable, Sendable {
         step = phase == .examining ? .examining : .recovering
         let result: Result<T, any Error>
         do { result = .success(try await body()) } catch { result = .failure(error) }
-        // No answer in time: the helper may still be writing. Mounting now would
-        // put the file system on top of it; leave the disk unmounted.
-        if case .failure(let error) = result,
-           let failure = error as? HelperServiceError, [.timedOut, .unavailable, .invalidReply].contains(failure) {
+        if MaintenanceRemount.completionUnknown(result) {
             self.phase = .needsVerification; step = .needsVerification
-            throw .failed(String(localized: "无法确认后台是否已完成。这块盘保持未挂载，请保持连接，不要重复修复、强制结束后台或直接拔盘。请在“设置与诊断 → 支持”中导出诊断并联系支持。"))
+            throw MaintenanceRemount.unconfirmed
         }
         step = .remounting
         let mounted = await runner.run(Self.diskutil, ["mount", bsd])
-        switch result {
-        case .success(let value):
-            guard mounted.status == 0 else { throw .remountFailed(mounted.output) }
-            return value
-        case .failure(let error): throw .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-        }
+        return try MaintenanceRemount.finish(result, mounted: mounted)
     }
 
     private func unmount(_ bsd: String) async -> String? {

@@ -2,6 +2,19 @@ import Foundation
 import FSKit
 import os
 
+// Fixed checkpoints only. Do not log mount arguments (which can contain a key),
+// disk identities, or the volume name. Never called on the read/write hot path.
+enum MountTrace {
+    #if VOLISLE_DAILY_WRITES
+    private static let log = Logger(subsystem: "Volisle.NTFSModule", category: "mount")
+    #endif
+    static func mark(_ checkpoint: StaticString) {
+        #if VOLISLE_DAILY_WRITES
+        log.notice("FSKit stage=\(checkpoint.description, privacy: .public)")
+        #endif
+    }
+}
+
 /// No repair or format. The store build answers the system's pre-mount check (below).
 final class VolisleFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
     private func boot(_ resource: FSBlockDeviceResource) throws -> [UInt8] {
@@ -21,7 +34,12 @@ final class VolisleFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], 0x56, 0x4f, 0x4c, 0x49, 0x53, 0x4c, 0x45, 0))
     }
     func probeResource(resource: FSResource) async throws -> FSProbeResult {
-        guard let block = resource as? FSBlockDeviceResource, let bytes = try? boot(block) else { return .notRecognized }
+        MountTrace.mark("probe")
+        guard let block = resource as? FSBlockDeviceResource, let bytes = try? boot(block) else {
+            MountTrace.mark("unrecognized")
+            return .notRecognized
+        }
+        MountTrace.mark("recognized")
         // Usable only with a key in the mount options.
         if BitLockerMount.isBitLocker(bytes) {
             #if VOLISLE_STORE
@@ -46,11 +64,13 @@ final class VolisleFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
         #endif
     }
     func loadResource(resource: FSResource, options: FSTaskOptions) async throws -> FSVolume {
+        MountTrace.mark("load")
         guard let block = resource as? FSBlockDeviceResource else { throw posix(ENOTSUP) }
         let bytes = try boot(block)
         // loadResource may receive no mount options. Start read-only; evaluate
         // explicit fixture write intent at activation, before opening the engine.
         containerStatus = .ready
+        MountTrace.mark("resourceReady")
         if BitLockerMount.isBitLocker(bytes) {
             // No NTFS serial before decryption: the BitLocker volume GUID names its
             // write journal instead. Starts read-only; activation decides. The

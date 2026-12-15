@@ -12,9 +12,10 @@ private func volume(bsd: String = "disk8s1", fileSystem: String = "ntfs", extern
 private final class Runner: EraseCommandRunner, @unchecked Sendable {
     var calls: [[String]] = []
     var unmountStatus: Int32 = 0
+    var mountStatus: Int32 = 0
     func run(_ executable: String, _ arguments: [String]) async -> (status: Int32, output: String) {
         calls.append(arguments)
-        return arguments.first == "unmount" ? (unmountStatus, unmountStatus == 0 ? "unmounted" : "dissented by mdworker") : (0, "")
+        return arguments.first == "unmount" ? (unmountStatus, unmountStatus == 0 ? "unmounted" : "dissented by mdworker") : (mountStatus, "mount failed")
     }
 }
 
@@ -78,4 +79,43 @@ func checkMarkerScope() async throws {
         try await clearer.run(partition: "disk8s1")
     }
     #expect(runner.calls == [["unmount", "disk8s1"], ["mount", "disk8s1"]])
+}
+
+@MainActor @Test func unconfirmedCheckMustNotRemountWhileTheHelperMayStillBeWorking() async {
+    for failure in [HelperServiceError.timedOut, .unavailable, .invalidReply] {
+        let runner = Runner()
+        let clearer = CheckMarkerClearer(runner: runner, isMounted: { _ in true }, clear: { _ in throw failure })
+        await #expect(throws: CheckMarkerError.self) { try await clearer.run(partition: "disk8s1") }
+        #expect(runner.calls == [["unmount", "disk8s1"]])
+        #expect(!clearer.isWorking)
+    }
+}
+
+@MainActor @Test func failedRemountCannotTriggerAutomaticWritingAfterCheckOrRepair() async {
+    let runner = Runner()
+    runner.mountStatus = 1
+    let clearer = CheckMarkerClearer(runner: runner, isMounted: { _ in true }, clear: { _ in 12 })
+    await #expect(throws: CheckMarkerError.remountFailed("mount failed")) {
+        try await clearer.run(partition: "disk8s1")
+    }
+    let repairer = StaleEntryRepairer(runner: runner, isMounted: { _ in true },
+        repair: { _ in .init(removed: 1, checkedItems: 12) })
+    await #expect(throws: CheckMarkerError.remountFailed("mount failed")) {
+        try await repairer.repair(partition: "disk8s1", accepted: true)
+    }
+    #expect(!clearer.isWorking && !repairer.isWorking)
+}
+
+@MainActor @Test func failedRemountPreservesUnreadableRecordWarning() async throws {
+    let runner = Runner()
+    runner.mountStatus = 1
+    let refusal = try #require(CheckMarkerRefusal(.checkFoundProblems, detail: "inconsistent record 42: record unreadable"))
+    let clearer = CheckMarkerClearer(runner: runner, isMounted: { _ in true }, clear: { _ in throw refusal })
+    do {
+        _ = try await clearer.run(partition: "disk8s1")
+        Issue.record("错误地报告检查成功")
+    } catch CheckMarkerError.unreadableRecord(let message) {
+        #expect(message.contains(refusal.localizedDescription))
+        #expect(message.contains("mount failed"))
+    }
 }

@@ -196,7 +196,8 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
     // MARK: engine
 
     private func inspectBeforeWritableActivation() throws -> Int32 {
-        try engineQueue.sync {
+        MountTrace.mark("inspect")
+        return try engineQueue.sync {
             guard !closeFailed, !writeActivationFailed else { throw posix(EIO) }
             // FSKit already holds the resource. Inspect using plain read I/O
             // before the kernel cache exists. No write or flush callback is
@@ -652,8 +653,14 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
     // MARK: lifecycle
 
     func activate(options: FSTaskOptions) async throws -> FSItem {
-        do { return try activateVolume(options: options) }
+        MountTrace.mark("activate")
+        do {
+            let root = try activateVolume(options: options)
+            MountTrace.mark("activated")
+            return root
+        }
         catch {
+            MountTrace.mark("refused")
             // A refused activation (e.g. unclean Windows log) must not keep the
             // device open: otherwise the disk cannot be ejected until this
             // extension process exits.
@@ -694,6 +701,7 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
             #endif
             wantReadOnlyMount = readOnly
             log.notice("BitLocker 卷激活只读=\(self.readOnly)")
+            MountTrace.mark("openEngine")
             try openEngine()
             return try activatedRoot()
         }
@@ -753,7 +761,9 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
         wantReadOnlyMount = readOnly
         log.notice("实验激活参数=\(options.taskOptions.description, privacy: .public) 只读=\(self.readOnly)")
         #endif
+        MountTrace.mark("openEngine")
         try openEngine()
+        MountTrace.mark("audit")
         // An update from an experimental build must not bypass unresolved
         // evidence. All builds audit before the first writable engine opens.
         try auditReplacementJournals()
@@ -767,6 +777,7 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
     }
 
     private func activatedRoot() throws -> FSItem {
+        MountTrace.mark("root")
         var label = [CChar](repeating: 0, count: 256)
         engineQueue.sync { _ = nk_label(vol, &label, 256) }
         let name = String(decoding: label.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
@@ -785,9 +796,9 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
         }
     }
     func mount(options: FSTaskOptions) async throws {
-        return try operationLock.withLock {
- try openEngine() 
-        }
+        MountTrace.mark("mount")
+        try operationLock.withLock { try openEngine() }
+        MountTrace.mark("mountReturned")
     }
     func unmount() async {
         return operationLock.withLock {
@@ -1576,7 +1587,8 @@ extension NTFSVolume: JournalBlockDevice {
     /// Activation, before the writable inspection: roll an interrupted session
     /// back to its last checkpoint. Returns why writes must stay off, or nil.
     func recoverInterruptedWrites() -> WriteJournalError? {
-        engineQueue.sync {
+        MountTrace.mark("recovery")
+        return engineQueue.sync {
             rolledBackAfterEnd = false
             #if VOLISLE_STORE
             storeRecovery = nil

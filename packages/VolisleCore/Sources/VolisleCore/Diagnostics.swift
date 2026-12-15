@@ -224,6 +224,7 @@ public struct DiagnosticReport: Codable, Sendable {
             String(localized: "外接卷连接方式：\(connections.isEmpty ? none : connections)"),
             String(localized: "上次磁盘操作：\(operation)"),
             String(localized: "产品引擎：\(engine)"),
+            String(localized: "最近读写挂载：\(lastWriteInvocation.title)"),
             String(localized: "产品 Finder 读写能力：\(finder)"),
             String(localized: "原生挂载接入：\(nativeMount?.summary ?? String(localized: "旧诊断未记录"))"),
             String(localized: "风险检测：未执行，不代表安全"),

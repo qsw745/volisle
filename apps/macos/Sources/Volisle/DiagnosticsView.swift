@@ -17,7 +17,7 @@ struct DiagnosticsView: View {
     let base: DiagnosticReport
     let models: [String]
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
+    @State private var showingFeedback = false
     @State private var page = Page.overview
     @State private var report: DiagnosticReport?
     @State private var reportText = ""
@@ -77,7 +77,8 @@ struct DiagnosticsView: View {
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         } buttons: {
-            Button("提交反馈…") { openURL(WebsiteLink.feedback.url) }.buttonStyle(.link)
+            Button("提交反馈…") { showingFeedback = true }
+                .buttonStyle(.link).disabled(report == nil)
             Spacer()
             Button { copy() } label: {
                 Label(copied ? "已复制" : "复制报告", systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -93,6 +94,9 @@ struct DiagnosticsView: View {
             Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
         }
         .frame(width: 720)
+        .sheet(isPresented: $showingFeedback) {
+            if let report { FeedbackView { report } }
+        }
         .task {
             let full = await base.collectingLogs(models: models)
             guard !Task.isCancelled else { return }
@@ -122,6 +126,11 @@ struct DiagnosticsView: View {
                     }
                 }
                 LabeledContent("NTFS 引擎") { status(base.engineSupportsFinderReadWrite, "具备读写能力", "不可用") }
+                LabeledContent("最近读写挂载") {
+                    Text(base.lastWriteInvocation.title)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Divider()
                 Text("外接卷（\(base.externalVolumeCount)）").readingFont(.callout, weight: .semibold)
                     .foregroundStyle(.secondary)
