@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.24 · 2026 年 12 月 15 日</h2><ul>
+<li>打开反馈窗口即可先看诊断摘要、填写问题。加载日志时可选“仅附摘要”，无需等待，也不会附带运行日志。</li>
+<li>选中外接磁盘，打开“更多 → 磁盘健康”，查看近 24 小时的读写错误，以及各分区的备份和排查建议。</li>
+<li>设备和连接方式支持时，可手动读取 S.M.A.R.T. 状态。查询不会写入磁盘，未见预警也不能排除硬件故障。</li>
+<li>NTFS 读写挂载超时后，诊断报告会根据可用日志显示等待时长、FSKit 扩展最后记录的阶段和后台恢复结果。</li>
+</ul>
 <h2>0.9.23 · 2026 年 12 月 15 日</h2><ul>
 <li>在“读写不了？检查一下”里可直接提交反馈，选择遇到的情况和出现时间。附带诊断时，还可以标出相关分区。</li>
 <li>反馈可附一张截图，提交前可预览或移除。截图不会自动打码，请先遮住个人信息和密钥。</li>

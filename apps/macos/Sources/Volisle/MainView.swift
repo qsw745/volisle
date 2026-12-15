@@ -29,6 +29,7 @@ struct MainView: View {
     @State private var recovering = false
     @State private var ejecting: VolumeSnapshot?
     @State private var markerTarget: CheckMarkerTarget?
+    @State private var healthSnapshot: DiagnosticPresentation?
     /// The disk whose read-write conditions are shown ("Can't write to this disk?").
     @State private var checkingDisk: VolumeSnapshot?
     @State private var diskFeedback: DiagnosticPresentation?
@@ -357,6 +358,9 @@ struct MainView: View {
             ToolbarItem {
                 Menu {
                     Button("磁盘详情", systemImage: "info.circle") { showDetails = true }.keyboardShortcut("i").disabled(selected == nil)
+                    Button("磁盘健康…", systemImage: "heart.text.square") {
+                        if let selected { healthSnapshot = diagnosticSnapshot(for: selected) }
+                    }.disabled(selected?.isExternal != true)
                     SettingsLink { Text("设置与诊断…") }
                     Divider()
                     Button("在 Mac 上检查…", systemImage: "checkmark.shield") { if let selected { markerTarget = checkTarget(for: selected) } }
@@ -415,7 +419,7 @@ struct MainView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in bitLocker.refreshMounts() }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in
             copySelectionTask?.cancel(); CopyPicker.cancel(); photos.finishSelection(nil)
-            showMoveToApplications = false; showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil; diskFeedback = nil
+            showMoveToApplications = false; showSetup = false; showDetails = false; showCopies = false; checkingDisk = nil; diskFeedback = nil; healthSnapshot = nil
             if !recovering { showRecovery = false }  // erasing closes itself when it is not working
             // Open confirmations hold a quit back as sheets do.
             writingVolume = nil; checkingVolume = nil; ejecting = nil; markerTarget = nil
@@ -497,9 +501,10 @@ struct MainView: View {
         .alert("检查完成", isPresented: Binding(get: { markerResult != nil }, set: { if !$0 { markerResult = nil } })) {
             Button("好", role: .cancel) { markerResult = nil }
         } message: { Text(markerResult ?? "") }
+        .sheet(item: $healthSnapshot) { value in DiagnosticsView(snapshot: value, showHealth: true) }
         .sheet(item: $diskFeedback) { value in FeedbackView { value } }
         .sheet(item: $checkingDisk) { volume in
-            DiskCheckView(volumeName: volume.name, deviceModel: volume.deviceName,
+            DiskCheckView(volumeName: volume.name,
                           items: { readiness(volume, diskErrors: $0) }, perform: { perform($0, for: volume) },
                           diagnosticsReport: { diagnosticSnapshot(for: volume) })
         }

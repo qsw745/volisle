@@ -34,6 +34,8 @@ public struct DiagnosticReport: Codable, Sendable {
     /// Read and write errors each physical disk reported lately, by the disk
     /// numbers of `volumes` (nil where nothing could be matched).
     public var diskErrors: [DiskErrorSummary?]?
+    /// Only populated on request. Same physical disk positions as diskErrors.
+    public var smartStatus: [DiskSMART?]?
 
     /// External volumes grouped by physical disk, in the order the report numbers
     /// them; the device model of each, to look up its errors (never exported).
@@ -209,18 +211,30 @@ public struct DiagnosticReport: Codable, Sendable {
     }
 
     /// Keep process launches and formatting out of the UI snapshot path.
-    public func collectingLogs(models: [String]) async -> DiagnosticReport {
+    public func collectingDiskErrors(models: [String], connections: [UUID]) async -> [DiskErrorSummary?]? {
+        await DiagnosticLookup(self, models: models, connections: connections).errors()
+    }
+
+    public func collectingLogs(models: [String], connections: [UUID] = [],
+                               onHealth: (@Sendable (DiagnosticReport) async -> Void)? = nil) async -> DiagnosticReport {
         var full = self
         async let service = HelperLaunchdState.read()
-        let recent = await DiagnosticEvents.collect(models: models, since: Date().addingTimeInterval(-DiagnosticEvents.window))
+        let lookup = DiagnosticLookup(self, models: models, connections: connections)
+        async let messages = lookup.logLines()
+        full.diskErrors = await lookup.errors()
+        // Once a read has failed, show "unavailable" even while app logs are pending.
+        if full.diskErrors == nil && !models.isEmpty {
+            full.diskErrors = Array(repeating: nil, count: models.count)
+        }
+        if !Task.isCancelled { await onHealth?(full) }
+        let recent = await messages
         if let helper {
             full.helper = .init(state: helper.state, fullDiskAccess: helper.fullDiskAccess,
                                 packageVerified: helper.packageVerified, launchd: await service)
         }
-        full.diskErrors = recent?.errors
-        full.events = recent?.lines
+        full.events = recent
         if let recent {
-            full.eventsNote = recent.lines.isEmpty ? String(localized: "最近 24 小时没有运行记录。") : nil
+            full.eventsNote = recent.isEmpty ? String(localized: "最近 24 小时没有运行记录。") : nil
         } else {
             full.eventsNote = String(localized: "无法读取运行记录，请确认账户权限或稍后重试。")
         }
@@ -232,6 +246,46 @@ public struct DiagnosticReport: Codable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
+    }
+
+    /// The caller supplies a zero-based volume index. Only physical errors
+    /// apply across partitions. History and event lines have no disk identity.
+    public func healthAssessment(forVolumeAt index: Int) -> DiskHealthAssessment? {
+        guard let volumes, volumes.indices.contains(index) else { return nil }
+        let volume = volumes[index]
+        if let number = volume.disk, number > 0, let smartStatus,
+           smartStatus.indices.contains(number - 1), smartStatus[number - 1] == .failing { return .smartFailure }
+        let disk: DiskHealthAssessment?
+        if let errors = diskErrors, let number = volume.disk, number > 0, errors.indices.contains(number - 1) {
+            disk = .disk(errors[number - 1])
+        } else {
+            // A fresh snapshot has not attempted a log read yet.
+            disk = diskErrors == nil && events == nil && eventsNote == nil ? nil : .unmatched
+        }
+        if disk?.isWarning == true { return disk }
+        guard let write = volume.write else { return disk }
+        return DiskHealthAssessment.partition(verified: write.verified,
+                                              previousUnreadableRecord: write.previousUnreadableRecord,
+                                              skippedAfterTimeout: write.skippedAfterTimeout,
+                                              failure: write.operation?.failure.flatMap(HelperDiskFailure.init(rawValue:))) ?? disk
+    }
+
+    /// Group identical advice once, with the same anonymous numbers as the evidence below.
+    private var healthAdvice: [String] {
+        guard let volumes else { return [] }
+        var members: [DiskHealthAssessment: [String]] = [:]
+        for index in volumes.indices {
+            if let advice = healthAssessment(forVolumeAt: index) {
+                members[advice, default: []].append("#\(index + 1)")
+            }
+        }
+        guard !members.isEmpty else { return [] }
+        var lines = [String(localized: "—— 磁盘健康与建议 ——")]
+        for advice in DiskHealthAssessment.allCases {
+            guard let positions = members[advice] else { continue }
+            lines.append("\(positions.joined(separator: ", ")) · \(advice.title)  \(advice.detail)")
+        }
+        return lines
     }
 
     /// History counts completed operations once. A single timeout can produce
@@ -284,11 +338,13 @@ public struct DiagnosticReport: Codable, Sendable {
             String(localized: "最近读写挂载：\(lastWriteInvocation.title)"),
             String(localized: "产品 Finder 读写能力：\(finder)"),
             String(localized: "原生挂载接入：\(nativeMount?.summary ?? String(localized: "旧诊断未记录"))"),
-            String(localized: "风险检测：未执行，不代表安全"),
+            String(localized: "全面硬件检测：未执行。未见错误不代表安全。"),
             String(localized: "未导出卷名、路径、UUID、设备编号、设备型号、文件内容或授权秘密。"),
         ]
         var report = lines
+        if let mountTimeoutEvidence { report.insert(mountTimeoutEvidence, at: 3) }
         if let writeClues { report.insert(writeClues, at: 3) }
+        report.insert(contentsOf: healthAdvice, at: 3)
         return (report + details).joined(separator: "\n") + "\n"
     }
 
@@ -313,13 +369,16 @@ public struct DiagnosticReport: Codable, Sendable {
                 lines.append("#\(index + 1) \(disk)\(volume.kind) · \(volume.mount) · \(volume.connection) · \(volume.size)")
                 if let write = volume.write { lines.append("   NTFS · " + write.text) }
             }
+            for (index, state) in (smartStatus ?? []).enumerated() {
+                if let state { lines.append(String(localized: "盘\(index + 1) · S.M.A.R.T.：\(state.title)")) }
+            }
             if let diskErrors, !diskErrors.isEmpty {
                 lines.append("")
                 lines.append(String(localized: "—— 硬盘报告的读写错误（最近 24 小时）——"))
                 for (index, found) in diskErrors.enumerated() {
                     let members = volumes.enumerated().filter { $0.element.disk == index + 1 }.map { "#\($0.offset + 1)" }
                     let text = found.map { summary in
-                        summary.isEmpty ? String(localized: "无读写错误")
+                        summary.isEmpty ? String(localized: "未见匹配的读写错误记录")
                             : String(localized: "介质错误 \(summary.medium) 次（\(summary.places) 处），其他错误 \(summary.other) 次")
                     } ?? String(localized: "无法核对")
                     lines.append(String(localized: "盘\(index + 1)（\(members.joined(separator: "、"))）：\(text)"))

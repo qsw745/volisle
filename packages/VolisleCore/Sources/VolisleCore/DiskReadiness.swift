@@ -64,7 +64,9 @@ public enum DiskReadiness {
 
     public static func items(_ inputs: Inputs) -> [Item] {
         var items = [helper(inputs), fullDiskAccess(inputs), fileSystemExtension(inputs), disk(inputs)]
-        if let errors = diskErrors(inputs) { items.append(errors) }
+        if let errors = diskErrors(inputs) {
+            items.insert(errors, at: errors.status == .problem ? 0 : items.endIndex)
+        }
         if let holder = inputs.writeHolder {
             items.append(.init(id: "slot", title: String(localized: "同时读写的盘"), status: .problem,
                                detail: String(localized: "同一时间最多为 \(MountCycles.maximumSessions) 块 NTFS 盘开启读写。\(holder)正在读写，推出其中一块后这块盘才能开启。"),
@@ -132,23 +134,26 @@ public enum DiskReadiness {
                      action: .fileSystemExtensions)
     }
 
-    /// Bad sectors or an unsteady connection: neither can Volisle fix, and both
-    /// stop writing in the middle (the disk may even drop off), so say which.
     private static func diskErrors(_ inputs: Inputs) -> Item? {
-        let title = String(localized: "硬盘报告的读写错误")
         switch inputs.diskErrors {
         case .notChecked:
             return nil
         case .checking:
-            return .init(id: "errors", title: title, status: .note, detail: String(localized: "正在查看最近 24 小时的系统记录…"), action: nil)
+            return .init(id: "errors", title: String(localized: "硬盘报告的读写错误"),
+                         status: .note, detail: String(localized: "正在查看最近 24 小时的系统记录…"), action: nil)
         case .unreadable:
-            return .init(id: "errors", title: title, status: .note, detail: String(localized: "无法读取系统记录（需要管理员账户）。"), action: nil)
-        case .found(let summary) where summary.isEmpty:
-            return .init(id: "errors", title: title, status: .ok, detail: String(localized: "最近 24 小时没有记录到读写错误。"), action: nil)
-        case .found(let summary) where summary.medium > 0:
-            return .init(id: "errors", title: title, status: .problem, detail: String(localized: "最近 24 小时，硬盘在 \(max(summary.places, 1)) 处位置报告了无法读取的扇区（共 \(summary.medium) 次），多半是坏道。写到这些位置附近时读写会中断，硬盘可能掉线。请尽快把重要文件拷出，再用硬盘厂商的检测工具检查。"), action: .exportDiagnostics)
+            let advice = DiskHealthAssessment.unmatched
+            return .init(id: "errors", title: advice.title, status: .note, detail: advice.detail, action: nil)
         case .found(let summary):
-            return .init(id: "errors", title: title, status: .problem, detail: String(localized: "最近 24 小时，硬盘报告了 \(summary.other) 次读写错误（不是坏道），多半是数据线、USB 接口、扩展坞或供电不稳。换根线、换个接口，或接到带电源的扩展坞再试。"), action: nil)
+            let advice = DiskHealthAssessment.disk(summary)
+            var detail = advice.detail
+            if summary.medium > 0 {
+                detail += "\n" + String(localized: "近 24 小时记录到 \(summary.medium) 次介质错误。")
+            } else if summary.other > 0 {
+                detail += "\n" + String(localized: "近 24 小时记录到 \(summary.other) 次其他读写错误。")
+            }
+            return .init(id: "errors", title: advice.title, status: advice.isWarning ? .problem : .note,
+                         detail: detail, action: advice == .medium ? .exportDiagnostics : nil)
         }
     }
 
@@ -164,15 +169,24 @@ public enum DiskReadiness {
         if let refusal = inputs.designRefusal {
             return .init(id: "disk", title: title, status: .problem, detail: refusal, action: nil)
         }
-        if inputs.isNTFS, !inputs.writable, inputs.previousUnreadableRecord {
-            return .init(id: "disk", title: title, status: .problem,
-                         detail: CheckMarkerRefusal.unreadableMessage, action: nil)
+        if inputs.isNTFS, let advice = DiskHealthAssessment.partition(
+            verified: inputs.writable, previousUnreadableRecord: inputs.previousUnreadableRecord,
+            skippedAfterTimeout: inputs.skippedAfterTimeout, failure: inputs.lastFailure) {
+            // Keep the existing refusal-specific actions unless checks failed or
+            // an unresolved timeout would otherwise offer to enable writing.
+            let blocked = advice == .fileRecord || advice == .io || (advice == .timeout && inputs.lastFailure == nil)
+            return .init(id: "disk", title: advice.title, status: blocked ? .problem : .note,
+                         detail: inputs.previousUnreadableRecord ? CheckMarkerRefusal.unreadableMessage : advice.detail, action: nil)
         }
         if inputs.isNTFS, !inputs.writable, inputs.mountState == .readOnly {
             return .init(id: "disk", title: title, status: .note,
                          detail: String(localized: "系统已只读挂载。请在访达中确认文件能否打开，能打开也不代表可以写入。"), action: nil)
         }
         if inputs.isNTFS {
+            if case .found(let summary) = inputs.diskErrors, !summary.isEmpty, !inputs.writable {
+                return .init(id: "disk", title: title, status: .note,
+                             detail: String(localized: "请先处理上面的问题，暂时不要重复尝试读写或修复。"), action: nil)
+            }
             return .init(id: "disk", title: title, status: .ok, detail: String(localized: "通过 USB 连接的 NTFS 分区，可以开启读写。"), action: nil)
         }
         if inputs.isUnrecognizedWindows {

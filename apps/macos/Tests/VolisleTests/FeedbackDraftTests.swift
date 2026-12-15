@@ -122,3 +122,19 @@ private func longReport() -> DiagnosticReport {
         #expect(throws: FeedbackSubmission.Failure.screenshotRejected) { try both.validate(Data(), response) }
     }
 }
+
+@Test func summaryOnlyIsExplicitAndNeverSubstitutesLogs() throws {
+    var report = longReport()
+    report.smartStatus = [.unsupported]
+    let summary = FeedbackDraft(summaryOf: report)
+    #expect(summary.text.contains(DiskSMART.unsupported.title))
+    let item = try #require(FeedbackSubmission(message: "QA", attach: true, draft: summary))
+    #expect(item.diagnostics == summary.text)
+    #expect(summary.text.contains("诊断摘要（不含运行日志）"))
+    #expect(!summary.text.contains("QA-"))
+    #expect(!summary.text.contains("private"))
+    #expect(FeedbackSubmission(message: "QA", attach: false, draft: summary)?.diagnostics == nil)
+    let full = FeedbackDraft(report: report)
+    #expect(full.text.contains("QA-300"))
+    #expect(FeedbackSubmission(message: "QA", attach: true, draft: full, retry: item)?.id != item.id)
+}

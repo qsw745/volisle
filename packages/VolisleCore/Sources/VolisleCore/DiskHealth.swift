@@ -29,12 +29,20 @@ public enum DiskHealth {
     /// One read of the log for several disks, in the order given; nil entries
     /// for models too vague to match. Nil when the system log cannot be read.
     public static func collect(models: [String], since start: Date, timeout: TimeInterval = 30) async -> [DiskErrorSummary?]? {
-        let models = models.map { $0.trimmingCharacters(in: .whitespaces) }
+        let models = matchableModels(models)
         guard models.contains(where: { !$0.isEmpty }) else { return models.map { _ in nil } }
         guard let data = await DiagnosticEvents.readLog(since: start, predicate: predicate, timeout: timeout),
               !Task.isCancelled else { return nil }
         let found = events(data)
         return models.map { $0.isEmpty ? nil : summarize(found, model: $0) }
+    }
+
+    /// The driver emits a model, not a unique identifier. Never assign an
+    /// error to two different disks just because their model strings match.
+    static func matchableModels(_ models: [String]) -> [String] {
+        let labels = models.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let counts = Dictionary(grouping: labels, by: { $0.lowercased() })
+        return labels.map { counts[$0.lowercased()]?.count == 1 ? $0 : "" }
     }
 
     static func events(_ data: Data) -> [(time: Date, message: String)] {

@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.24 · December 15, 2026</h2><ul>
+<li>Preview the diagnostic summary and write your feedback while logs load. Choose “Summary Only” to send feedback right away without runtime logs.</li>
+<li>Select an external disk and open More → Disk Health to review I/O errors from the past 24 hours. Each partition has its own backup or troubleshooting advice.</li>
+<li>On supported drives and connections, you can manually check S.M.A.R.T. status without writing to the disk. A drive can still have hardware problems even if it reports no warnings.</li>
+<li>If an NTFS read/write mount times out, the diagnostic report uses available logs to show how long it took, the last recorded FSKit stage and the recovery outcome.</li>
+</ul>
 <h2>0.9.23 · December 15, 2026</h2><ul>
 <li>Send feedback directly from “Can’t write? Check why”. Choose what happened and when it started. If you include diagnostics, you can also select the affected partition.</li>
 <li>Attach one screenshot and preview or remove it before sending. Hide personal information and keys first. Screenshots are not automatically redacted.</li>

@@ -21,26 +21,19 @@ public enum DiagnosticEvents {
     public static let window: TimeInterval = 24 * 3600
     public static let limit = 300
     static let sources = ["Volisle": "app", "VolisleMountHelper": "helper", "VolisleFS": "extension"]
-    static let predicate = #"(subsystem BEGINSWITH "top.qisw.volisle" OR subsystem == "Volisle.NTFSModule") AND (messageType == default OR messageType == error OR messageType == fault)"#
+    static let predicate = #"process IN {"Volisle","VolisleFS","VolisleMountHelper"} AND (subsystem BEGINSWITH "top.qisw.volisle" OR subsystem == "Volisle.NTFSModule") AND (messageType == default OR messageType == error OR messageType == fault)"#
 
     /// Reads the system log with `log show`, which an administrator account may
     /// do for its own apps. Nil when it cannot (another account type, a timeout).
     public static func collect(since start: Date, timeout: TimeInterval = 30) async -> [Line]? {
-        await collect(models: [], since: start, timeout: timeout)?.lines
+        guard let data = await readLog(since: start, predicate: predicate, timeout: timeout),
+              !Task.isCancelled else { return nil }
+        return parse(data)
     }
 
     struct Recent: Sendable {
         let lines: [Line]
         let errors: [DiskErrorSummary?]?
-    }
-
-    /// Scan the same 24 h window once for both parts of the report.
-    static func collect(models: [String], since start: Date, timeout: TimeInterval = 30) async -> Recent? {
-        let models = models.map { $0.trimmingCharacters(in: .whitespaces) }
-        let query = models.contains { !$0.isEmpty } ? "(\(predicate)) OR (\(DiskHealth.predicate))" : predicate
-        guard let data = await readLog(since: start, predicate: query, timeout: timeout),
-              !Task.isCancelled else { return nil }
-        return parse(data, models: models)
     }
 
     static func readLog(since start: Date, predicate: String, timeout: TimeInterval) async -> Data? {
@@ -112,7 +105,7 @@ public enum DiagnosticEvents {
                 lines.append(line)
             }
         }
-        return Recent(lines: retained(lines), errors: models.isEmpty ? nil : models.map {
+        return Recent(lines: retained(lines), errors: models.isEmpty ? nil : DiskHealth.matchableModels(models).map {
             $0.isEmpty ? nil : DiskHealth.summarize(io, model: $0)
         })
     }

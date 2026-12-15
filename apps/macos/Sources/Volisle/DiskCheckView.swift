@@ -5,8 +5,6 @@ import VolisleCore
 /// Read live, so granting a permission in System Settings shows up here.
 struct DiskCheckView: View {
     let volumeName: String
-    /// Disk Arbitration's device model: the kernel names the disk by it.
-    let deviceModel: String
     let items: (DiskReadiness.DiskErrors) -> [DiskReadiness.Item]
     let perform: (DiskReadiness.Action) -> Void
     let diagnosticsReport: () -> DiagnosticPresentation
@@ -44,8 +42,19 @@ struct DiskCheckView: View {
         .sheet(item: $feedback) { value in FeedbackView { value } }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in diagnostics = nil; feedback = nil }
         .task {
-            let found = await DiskHealth.collect(model: deviceModel, since: Date().addingTimeInterval(-DiskHealth.window))
-            diskErrors = found.map { .found($0) } ?? .unreadable
+            let snapshot = diagnosticsReport()
+            guard let position = snapshot.focusedVolume, let volumes = snapshot.report.volumes,
+                  volumes.indices.contains(position - 1), let disk = volumes[position - 1].disk else {
+                diskErrors = .unreadable
+                return
+            }
+            let errors = await snapshot.report.collectingDiskErrors(models: snapshot.models, connections: snapshot.connections)
+            guard !Task.isCancelled else { return }
+            if let errors, errors.indices.contains(disk - 1), let found = errors[disk - 1] {
+                diskErrors = .found(found)
+            } else {
+                diskErrors = .unreadable
+            }
         }
     }
 
@@ -125,7 +134,13 @@ extension DiagnosticPresentation {
                              previousUnreadableRecord: !verified && checkWarnings.contains(volume.identity),
                              operation: mountCycle.latestWrite(for: volume))
             })
-        return .init(report: report, models: DiagnosticReport.diskModels(volumes), volumeNames: volumes.map(\.name),
+        return .init(report: report, models: DiagnosticReport.diskModels(volumes),
+                     connections: volumes.map(\.identity.connection),
+                     devices: volumes.map { volume in
+                         guard !volume.isProtected, let id = volume.identity.mediaRegistryID, id != 0,
+                               volume.deviceProtocol != "Disk Image", volume.deviceProtocol != "Virtual Interface" else { return nil }
+                         return .init(bsdName: volume.bsdName, registryID: id)
+                     }, volumeNames: volumes.map(\.name),
                      focusedVolume: volumes.firstIndex { $0.identity == focus }.map { $0 + 1 }, fromDiskCheck: focus != nil)
     }
 }

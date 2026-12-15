@@ -7,6 +7,16 @@ struct FeedbackDraft: Sendable {
     let text: String
     let logsUnavailable: Bool
 
+    /// Explicit fast path. Keep the immutable mount status and operation history,
+    /// never include a partially collected log or silently switch the payload later.
+    init(summaryOf report: DiagnosticReport) {
+        var summary = report
+        summary.events = nil
+        summary.eventsNote = nil
+        text = String(localized: "诊断摘要（不含运行日志）") + "\n" + summary.text
+        logsUnavailable = false
+    }
+
     init(report: DiagnosticReport) {
         var clean = report
         clean.events = report.events?.map {

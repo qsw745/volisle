@@ -41,6 +41,34 @@ struct DiskReadinessTests {
         #expect(item("slot", inputs()) == nil)
     }
 
+    @Test func selfCheckUsesPartitionAdviceAndKeepsBackupFirst() {
+        let cases: [(HelperDiskFailure, DiskHealthAssessment)] = [
+            (.ntfsDirty, .ntfs), (.markHalfWritten, .ntfs), (.windowsLogUnclean, .ntfs),
+            (.checkFoundProblems, .fileRecord), (.mountTimedOut, .timeout), (.extensionUnavailable, .extensionUnavailable)
+        ]
+        for (failure, advice) in cases {
+            let disk = item("disk", inputs { $0.lastFailure = failure })
+            #expect(disk?.title == advice.title && disk?.detail == advice.detail)
+        }
+        var input = inputs { $0.skippedAfterTimeout = true }
+        #expect(item("disk", input)?.title == DiskHealthAssessment.timeout.title)
+        #expect(item("result", input)?.action == nil)
+        input.lastFailure = .ntfsDirty
+        input.previousUnreadableRecord = true
+        #expect(item("disk", input)?.title == DiskHealthAssessment.fileRecord.title)
+        #expect(item("result", input)?.action == .exportDiagnostics)
+        input.writable = true
+        #expect(item("disk", input)?.status == .ok)
+        var errors = DiskErrorSummary()
+        errors.medium = 1
+        input.diskErrors = .found(errors)
+        #expect(item("errors", input)?.status == .problem)
+        #expect(DiskReadiness.items(input).first?.id == "errors")
+        let failingDisk = inputs { $0.diskErrors = .found(errors) }
+        #expect(item("disk", failingDisk)?.status == .note)
+        #expect(item("result", failingDisk)?.action == nil)
+    }
+
     @Test func theLastRefusalLeadsToItsOwnRemedy() {
         let cases: [(HelperDiskFailure, DiskReadiness.Action?)] = [
             (.ntfsDirty, .checkOnMac), (.markHalfWritten, .checkOnMac), (.interruptedWriteUnverified, .exportDiagnostics), (.interruptedWriteRetry, .retry),

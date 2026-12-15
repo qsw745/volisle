@@ -13,7 +13,10 @@ struct FeedbackView: View {
     @State private var preview = false
     @Environment(\.dismiss) private var dismiss
     @State private var attach = true
-    @State private var draft: FeedbackDraft?
+    @State private var summary: FeedbackDraft?
+    @State private var full: FeedbackDraft?
+    @State private var summaryOnly = false
+    private var draft: FeedbackDraft? { summaryOnly ? summary : full }
     private var message: String { issue.message(attach: attach) }
     @State private var lastAttempt: FeedbackSubmission?
     @State private var sending = false
@@ -47,19 +50,20 @@ struct FeedbackView: View {
         }
         .frame(width: 620)
         .interactiveDismissDisabled(sending)
-        .task(id: attach) {
-            guard attach, draft == nil, receipt == nil else { return }
+        .task(id: attach && !summaryOnly) {
+            guard attach, !summaryOnly, full == nil, receipt == nil else { return }
             let source = context ?? snapshot()
             if context == nil {
                 context = source
                 issue.volume = source.focusedVolume
+                summary = FeedbackDraft(summaryOf: source.report)
             }
             let report: DiagnosticReport
             if let collected { report = collected }
-            else { report = await source.report.collectingLogs(models: source.models) }
+            else { report = await source.report.collectingLogs(models: source.models, connections: source.connections) }
             guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .userInitiated) { FeedbackDraft(report: report) }.value
-            if !Task.isCancelled { draft = result }
+            if !Task.isCancelled, attach, !summaryOnly, receipt == nil { full = result }
         }
         .task(id: sending) {
             guard sending, let attempt = lastAttempt else { return }
@@ -73,7 +77,7 @@ struct FeedbackView: View {
                 issue = FeedbackIssue()
                 screenshot = nil
                 context = nil
-                draft = nil
+                full = nil; summary = nil; summaryOnly = false
             } catch {
                 guard current == generation else { return }
                 switch error {
@@ -123,7 +127,7 @@ struct FeedbackView: View {
         }
         .onDisappear {
             generation = UUID()
-            draft = nil; attach = true; copied = false; issue = FeedbackIssue()
+            full = nil; summary = nil; summaryOnly = false; attach = true; copied = false; issue = FeedbackIssue()
             context = nil; imageURL = nil; screenshot = nil; preview = false; choosingImage = false
             sending = false; error = nil; lastAttempt = nil; receipt = nil
         }
@@ -203,9 +207,9 @@ struct FeedbackView: View {
                     Toggle("附带诊断日志", isOn: $attach).toggleStyle(.checkbox)
                     if attach {
                         Group {
-                            if let draft {
+                            if let preview = draft ?? summary {
                                 ScrollView {
-                                    Text(verbatim: draft.text).readingFont(.log).textSelection(.enabled)
+                                    Text(verbatim: preview.text).readingFont(.log).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 }
                             } else { SheetPlaceholder(title: Text("正在读取日志…")) }
@@ -213,7 +217,21 @@ struct FeedbackView: View {
                         .frame(maxWidth: .infinity).frame(height: 116)
                         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-                        if draft?.logsUnavailable == true {
+                        if summaryOnly {
+                            HStack {
+                                Text("仅附分区状态、操作历史等摘要，不含运行日志。")
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("附带完整日志") { copied = false; summaryOnly = false }.buttonStyle(.link)
+                            }.readingFont(.caption)
+                        } else if full == nil {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text("正在补充近 24 小时的日志，可先填写反馈。").foregroundStyle(.secondary)
+                                Spacer()
+                                Button("仅附摘要") { summaryOnly = true }.buttonStyle(.link).disabled(summary == nil)
+                            }.readingFont(.caption)
+                        } else if draft?.logsUnavailable == true {
                             Text("未能读取运行日志，仅能附带当前诊断状态。").foregroundStyle(.orange)
                         } else {
                             Text("提交时附带上方完整脱敏报告。你可以先检查内容或取消勾选。")
@@ -231,7 +249,7 @@ struct FeedbackView: View {
             .frame(height: attach ? 452 : 302)
         } buttons: {
             if attach, let draft {
-                Button(copied ? "已复制" : "复制完整报告") {
+                Button(copied ? "已复制" : (summaryOnly ? "复制摘要" : "复制完整报告")) {
                     NSPasteboard.general.clearContents()
                     copied = NSPasteboard.general.setString(draft.text, forType: .string)
                 }
