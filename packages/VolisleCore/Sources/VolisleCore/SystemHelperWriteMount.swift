@@ -311,6 +311,28 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
         guard let path = try? FSKitMountPoint.writePath(operation.id, device: "/dev/" + operation.disk.bsdName, records: records, location: operation.writeLocation) else { return false }
         return ofDevice.count == 1 && ofDevice[0].path == path && ofDevice[0].type == "volisle"
     }
+    // mount(8) exiting does not imply fskitd released the raw node.
+    // Never signal a holder or treat missing media as an available device.
+    static func hasOpenReference(_ path: String) throws -> Bool {
+        var holder: pid_t = 0
+        let count = proc_listpidspath(UInt32(PROC_ALL_PIDS), 0, path, 0, &holder, Int32(MemoryLayout<pid_t>.size))
+        guard count >= 0 else { throw HelperDiskFailure.unavailable }
+        return count != 0
+    }
+
+    static func waitForRelease(held: () throws -> Bool,
+                               pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) }) async throws {
+        var clear = false
+        for attempt in 0...12 {
+            try Task.checkCancellation()
+            let busy = try held()
+            if !busy && clear { return }
+            clear = !busy
+            if attempt < 12 { try await pause() }
+        }
+        throw HelperDiskFailure.busy
+    }
+
     func restoreWrite(_ operation: HelperMountOperation) async throws {
         guard operation.isWrite else { throw HelperDiskFailure.invalidRequest }
         let disk = operation.disk, path = try point(operation)
@@ -335,10 +357,24 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             catch let failure as HelperDiskFailure where failure != .busy && failure != .permissionDenied {
                 // Files in use (busy) are never forced. Anything else: see whether
                 // the volume could not flush because its session already stopped.
-                guard Self.unmountStoppedWriteMount(path) else { throw failure }
+                guard operation.failure != .mountTimedOut, Self.unmountStoppedWriteMount(path) else { throw failure }
                 Logger(subsystem: "top.qisw.volisle.helper", category: "write")
                     .notice("写入会话已因设备错误停止，强制卸载读写挂载；恢复记录留待下次连接时回滚")
             }
+        }
+        if operation.failure == .mountTimedOut, !nativeIsGoal {
+            // Preserve the journal, mount point and device barrier if still
+            // held. The normal recovery path can resume after release.
+            try await Self.waitForRelease {
+                let media = try DeviceMetadata.read(disk.bsdName)
+                guard media.registryID == disk.registryID, media.byteCount == disk.byteCount else {
+                    throw VolumeError.identityChanged
+                }
+                guard try mounts(disk).isEmpty else { throw HelperDiskFailure.busy }
+                return try Self.hasOpenReference("/dev/r" + disk.bsdName)
+                    || Self.hasOpenReference("/dev/" + disk.bsdName)
+            }
+            _ = try validate(disk, owner: operation.ownerUID, restoring: true)
         }
         if !nativeIsGoal {
             guard try !SystemMountRecord.current().contains(where: { $0.path == path }) else { throw HelperDiskFailure.busy }
@@ -358,13 +394,13 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             let expected = scope.bootSHA256 ?? operation.report?.bootSHA256
             guard expected == nil || report.bootSHA256 == expected else { throw VolumeError.identityChanged }
             do { try await NativeReadOnlyDisk(bsdName: disk.bsdName, registryID: disk.registryID).mount() }
-            catch where !operation.restoreRequired {
+            catch where !operation.restoreRequired && operation.failure != .mountTimedOut {
                 // Best effort for a disk that was not mounted before: it stays readable later by a replug.
                 Logger(subsystem: "top.qisw.volisle.helper", category: "write").error("开启读写失败后补挂只读未成功：\(String(describing: error), privacy: .public)")
             }
         }
         let final = try mounts(disk)
-        if operation.restoreRequired {
+        if operation.restoreRequired || operation.failure == .mountTimedOut {
             guard final.count == 1, final[0].type == "ntfs", final[0].flags & UInt32(MNT_RDONLY) != 0 else { throw HelperDiskFailure.unavailable }
         } else if mountNative {
             guard final.isEmpty || (final.count == 1 && final[0].type == "ntfs" && final[0].flags & UInt32(MNT_RDONLY) != 0) else {

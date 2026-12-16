@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import urllib.request
 from datetime import date
@@ -139,7 +140,10 @@ def history_files(downloads):
         if not target.exists():
             local = next((d / name for d in earlier if (d / name).is_file() and sha256(d / name) == digest), None)
             if local:
-                shutil.copyfile(local, target)
+                # macOS 上用写时复制，避免每份本地暂存重复占用历史下载空间。
+                if sys.platform != 'darwin' or subprocess.run(
+                        ['cp', '-c', local, target], stderr=subprocess.DEVNULL).returncode:
+                    shutil.copyfile(local, target)
             else:
                 print(f'从官网下载 {name} …', flush=True)
                 with urllib.request.urlopen(f'{SITE}/downloads/{name}', timeout=120) as r, open(target, 'wb') as f:

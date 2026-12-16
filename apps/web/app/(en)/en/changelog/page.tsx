@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.26 · December 16, 2026</h2><ul>
+<li>On macOS 26, if the extension fails to start after an update, Volisle can now offer manual recovery after verifying the connection failure, even if the previous extension process has exited. Safely eject external drives and disk images first, then check the NTFS engine in Settings.</li>
+<li>After a read/write mount times out, Volisle pauses automatic attempts and checks whether the system still holds the device. If the device is busy, do not force eject or unplug it.</li>
+</ul>
 <h2>0.9.25 · December 16, 2026</h2><ul>
 <li>On macOS 26, Volisle checks the NTFS extension before switching to read/write mode. If it detects a launch failure or timeout, it leaves the original mount in place.</li>
 <li>Check the extension from NTFS Engine in Settings, even without a drive connected. The check does not change permissions or stop system services.</li>

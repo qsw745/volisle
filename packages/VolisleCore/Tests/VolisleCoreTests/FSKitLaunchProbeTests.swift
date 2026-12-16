@@ -79,6 +79,20 @@ struct FSKitLaunchProbeTests {
         #expect(status.launchResult == .serviceFailure && !status.checkingLaunch)
     }
 
+    @MainActor @Test func writeTimeoutSuppressesAutomaticRetriesAndUncertainReplies() async {
+        let status = EngineStatus(engine: UnavailableEngine())
+        status.recordMountTimeout()
+        #expect(await status.sampleLaunch(manual: false) { .responded } == .timedOut)
+        #expect(await status.sampleLaunch(manual: true) { .inconclusive } == .timedOut)
+        #expect(await status.sampleLaunch(manual: true) { .launchFailed } == .launchFailed)
+        #expect(await status.sampleLaunch(manual: false) { .responded } == .launchFailed)
+        status.requireRecoveryVerification()
+        let reply = await status.sampleLaunch(manual: true, fresh: true) { .responded }
+        #expect(status.checkedResult(reply).blocksWrite)
+        status.finishRecoveryVerification()
+        #expect(status.launchResult == .responded && !status.checkedResult(reply).blocksWrite)
+    }
+
     @MainActor @Test func emptyReplyCannotClearRecoveryWriteGate() async {
         let status = EngineStatus(engine: UnavailableEngine())
         status.requireRecoveryVerification()

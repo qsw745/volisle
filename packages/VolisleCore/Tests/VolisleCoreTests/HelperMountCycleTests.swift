@@ -3,6 +3,32 @@ import Testing
 @testable import VolisleCore
 
 struct HelperMountCycleTests {
+    @Test func timeoutWaitsForStableReleaseAndFailsClosedOnUnknownDevice() async throws {
+        typealias Backend = SystemHelperWriteMountBackend
+        var samples = [true, false, true, false, false, true]
+        try await Backend.waitForRelease(held: { samples.removeFirst() }, pause: {})
+        #expect(samples == [true])
+        var count = 0
+        await #expect(throws: HelperDiskFailure.busy) {
+            try await Backend.waitForRelease(held: { count += 1; return true }, pause: {})
+        }
+        #expect(count == 13)
+        await #expect(throws: VolumeError.identityChanged) {
+            try await Backend.waitForRelease(held: { throw VolumeError.identityChanged }, pause: {})
+        }
+    }
+
+    @Test func actualOpenReferenceIsDetectedWithoutTouchingADisk() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let fd = open(path, O_CREAT | O_EXCL | O_RDONLY | O_CLOEXEC, 0o600)
+        try #require(fd >= 0)
+        defer { unlink(path) }
+        let held = try? SystemHelperWriteMountBackend.hasOpenReference(path)
+        close(fd)
+        #expect(held == true)
+        #expect(try !SystemHelperWriteMountBackend.hasOpenReference(path))
+    }
+
     private func target() throws -> HelperDiskRequest {
         try .init(bsdName: "disk7s1", registryID: 123, byteCount: 4096)
     }

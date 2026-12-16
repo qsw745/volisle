@@ -249,10 +249,13 @@ import Testing
         backend.failure = .mountTimedOut
         backend.restorationPolls = 65
         let client = MountCycleClient(backend: backend, store: store, gate: DeviceOperationGate())
+        var timeouts = 0
+        client.mountTimedOut = { timeouts += 1 }
         await client.refresh()
         let target = volume()
         await client.startWrite(target, resolver: ClientResolver(value: target))
         #expect(backend.verified && backend.restorationPolls == 0)
+        #expect(timeouts == 1)
         #expect(client.lastError == HelperDiskFailure.mountTimedOut.errorDescription)
         #expect(!client.blocksActions && !client.needsAttention && store.value == nil)
     }

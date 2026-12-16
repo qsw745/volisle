@@ -6,7 +6,9 @@ import Testing
 @MainActor
 struct ExtensionRecoveryTests {
     @Test func deletedProbeRequiresExactSignedReleaseAndValidRuntime() {
-        for hash in ["82a90951403949f0e73a9343b46a6769a79a0d35", "f3ee2972187a561d2075cec52b296e1742b813a2"] {
+        for hash in ["82a90951403949f0e73a9343b46a6769a79a0d35", "f3ee2972187a561d2075cec52b296e1742b813a2",
+                     "cbf5fb9c11c4c868e9fc580f702557c6d97e3352",
+                     "79fee41a0b5993f27685246c3d442eee207d3633"] {
             let bytes = Data(stride(from: 0, to: hash.count, by: 2).map { UInt8(hash.dropFirst($0).prefix(2), radix: 16)! })
             #expect(ExtensionRecovery.knownPreviousProbe(status: 0x22015311, digest: bytes))
             #expect(!ExtensionRecovery.knownPreviousProbe(status: 0x22015310, digest: bytes))
@@ -157,6 +159,38 @@ struct ExtensionRecoveryTests {
         state.duringProof = { state.activity.resident = nil }
         #expect(await recovery.confirm(changed) == .blocked(.evidence))
         #expect(!state.events.contains("interrupt"))
+    }
+
+    @Test func departedProbeRequiresTheSameEvidenceAndAbsenceThroughConfirmation() async throws {
+        let state = Fixture()
+        let recovery = state.makeRecovery()
+        let exit = Fixture.resident.started.addingTimeInterval(2)
+        let failure = exit.addingTimeInterval(1)
+        let proof = FSKitLaunchEvidence.Proof.departedProbe(Fixture.original, failure: failure, exited: exit, pid: 700)
+        state.proof = proof
+        state.activity.resident = Fixture.resident
+        #expect(await refusal(recovery) == .evidence)
+        state.activity.resident = nil
+        for changed: FSKitLaunchEvidence.Proof in [
+            .historyOnly(Fixture.original, failure), .confirmed(Fixture.original),
+            .departedProbe(Fixture.original, failure: failure, exited: exit, pid: 701),
+            .departedProbe(Fixture.original, failure: failure.addingTimeInterval(1), exited: exit, pid: 700)
+        ] {
+            state.proof = proof
+            let ticket = try await recovery.prepare().get()
+            state.proof = changed
+            #expect(await recovery.confirm(ticket) == .blocked(.evidence))
+        }
+        state.proof = proof
+        let racing = try await recovery.prepare().get()
+        state.duringProof = { state.activity.resident = Fixture.resident }
+        #expect(await recovery.confirm(racing) == .blocked(.probeBusy))
+        #expect(!state.events.contains("interrupt"))
+        state.duringProof = nil
+        state.activity.resident = nil
+        let valid = try await recovery.prepare().get()
+        #expect(await recovery.confirm(valid) == .replaced)
+        #expect(state.handshakes == 1 && state.completed == 1)
     }
 
     @Test func explicitConfirmationIsSingleUseAndBoundToTheLastRequest() async throws {

@@ -1,20 +1,16 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.25</title><pubDate>Wed, 16 Dec 2026 03:46:26 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.25
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.26</title><pubDate>Wed, 16 Dec 2026 06:18:30 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.26
 
-· 在 macOS 26 上，开启 NTFS 读写前会先检查扩展响应。检测到扩展启动失败或响应超时时，本次不会卸载原来的磁盘。
-· 可在设置的“NTFS 引擎”中单独检查扩展。检查不需要连接硬盘，也不会修改权限或停止系统服务。
-· 确认盘屿扩展连接故障后，可在安全推出所有外接盘和磁盘映像后手动尝试恢复。重置会中断当前账户的文件系统扩展请求，需要再次确认。盘屿会用自带的只读测试映像验证扩展能否挂载和读取文件。你的硬盘仍需单独验证读写。
-· 诊断报告会单独标出系统曾经无法启动盘屿扩展的记录，方便区分扩展故障和磁盘问题。
+· 在 macOS 26 上，升级后如果系统无法启动盘屿扩展，即使旧扩展进程已经退出，盘屿也能在核实连接故障后提供手动恢复。请先安全推出外接盘和磁盘映像，再前往“设置 → 权限与扩展 → NTFS 引擎”检查扩展。
+· 开启读写超时后，盘屿会暂停自动尝试，并检查系统是否仍占用设备。若设备仍忙，请勿强制推出或直接拔盘。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.25-111-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.25
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.26-112-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.26
 
-· On macOS 26, Volisle checks the NTFS extension before switching to read/write mode. If it detects a launch failure or timeout, it leaves the original mount in place.
-· Check the extension from NTFS Engine in Settings, even without a drive connected. The check does not change permissions or stop system services.
-· After a confirmed extension connection failure, safely eject all external drives and disk images to try manual recovery. Resetting interrupts file system extension requests for this account and requires confirmation. Volisle then mounts a built-in read-only test image and checks that it can read a file. You still need to verify read/write access on your own drive.
-· Diagnostics now distinguish past extension launch failures from disk issues.
+· On macOS 26, if the extension fails to start after an update, Volisle can now offer manual recovery after verifying the connection failure, even if the previous extension process has exited. Safely eject external drives and disk images first, then check the NTFS engine in Settings.
+· After a read/write mount times out, Volisle pauses automatic attempts and checks whether the system still holds the device. If the device is busy, do not force eject or unplug it.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.25-111-source.tar.gz</description><sparkle:version>111</sparkle:version><sparkle:shortVersionString>0.9.25</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.25-111-universal.zip" length="14017012" type="application/octet-stream" sparkle:edSignature="B8j7AuFNV//dpoxe872qyrPJUS7LN+uXnqV50loQSs5MZ/LYX4gY/ZKFMWNdo3kxjuf8YIIISAfeVQJ6l9A2BA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: EZD8Us/wbny1DNtHCbW58emMa5NoO2mD6HjgT/zwv9Ksbka2XdhS1D7pXWyI49YZeI65gZwtJBKWBhPxQVDiBA==
-length: 2831
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.26-112-source.tar.gz</description><sparkle:version>112</sparkle:version><sparkle:shortVersionString>0.9.26</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.26-112-universal.zip" length="14117970" type="application/octet-stream" sparkle:edSignature="LiIz2/SABVmwY6dSjOtzi2Vyo6Tu+mQnqzTr7fQDG/GBiIpT8BBorRQY3BYS8vokF7Y9ajyCewPgkU0+9CUXDA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: mJ+158xHLHnRptpmA2DKePQ0t7MMR1omwJ6QuPOVfwoL6IbZOp/wTFp0LGOIHagTMif50cIjxX86ikH7IOvfDw==
+length: 2244
 -->

@@ -1,0 +1,7 @@
+盘屿 0.9.26 · Volisle 0.9.26
+
+· 在 macOS 26 上，升级后如果系统无法启动盘屿扩展，即使旧扩展进程已经退出，盘屿也能在核实连接故障后提供手动恢复。请先安全推出外接盘和磁盘映像，再前往“设置 → 权限与扩展 → NTFS 引擎”检查扩展。
+· 开启读写超时后，盘屿会暂停自动尝试，并检查系统是否仍占用设备。若设备仍忙，请勿强制推出或直接拔盘。
+
+· On macOS 26, if the extension fails to start after an update, Volisle can now offer manual recovery after verifying the connection failure, even if the previous extension process has exited. Safely eject external drives and disk images first, then check the NTFS engine in Settings.
+· After a read/write mount times out, Volisle pauses automatic attempts and checks whether the system still holds the device. If the device is busy, do not force eject or unplug it.

@@ -114,6 +114,9 @@ struct VolisleApp: App {
             Task { await copies.reconcile() }
         }
         mountCycle.operationFinished = { OperationHistory.record($0) }
+        mountCycle.mountTimedOut = {
+            if engineStatus.supportsLaunchCheck { engineStatus.recordMountTimeout() }
+        }
         _copies = State(initialValue: copies)
         _recovery = State(initialValue: ExtensionRecovery(engine: engineStatus, adapter: engine) {
             mountCycle.holdsNothing && !updates.maintenance.blocking && !helperService.isBusy

@@ -185,10 +185,18 @@ enum RecoveryImage {
             if state(device) == .mounted {
                 guard try await run("/sbin/umount", [point])?.code == 0 else { return false }
             }
-            guard try await binding() == device, state(device) == .empty,
-                  try await run("/usr/bin/hdiutil", ["detach", "/dev/" + device.bsd])?.code == 0,
-                  try await self.records()?.isEmpty == true else { return false }
-            return removeFiles()
+            // A timed-out mount may leave the helper winding down. Retry
+            // only ordinary detach of this exact, still-empty private image.
+            for attempt in 0...3 {
+                guard try await binding() == device, state(device) == .empty, intact(),
+                      let result = try await run("/usr/bin/hdiutil", ["detach", "/dev/" + device.bsd]) else { return false }
+                if result.code == 0 {
+                    guard try await self.records()?.isEmpty == true else { return false }
+                    return removeFiles()
+                }
+                if attempt < 3 { await Task.detached { try? await Task.sleep(for: .milliseconds(500)) }.value }
+            }
+            return false
         }
 
         @MainActor func mount(_ device: Device, allowed: @MainActor () -> Bool) async throws -> Bool {

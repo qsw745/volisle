@@ -38,6 +38,7 @@ public enum FSKitLaunchEvidence {
         case confirmed(Agent)
         // Evidence of a past fault alone must never authorize an interruption.
         case historyOnly(Agent, Date)
+        case departedProbe(Agent, failure: Date, exited: Date, pid: pid_t)
         case unconfirmed, unavailable
     }
     typealias Segment = RecoveryDiagnostics.Segment
@@ -63,13 +64,23 @@ public enum FSKitLaunchEvidence {
                                        predicate: query.predicate, timeout: query.timeout, byteLimit: 2 * 1024 * 1024)
     }
 
-    private static func predicate(for agent: Agent, includeAssertions: Bool) -> String {
+    private static let bundle = "top.qisw.volisle.filesystem"
+    private static let probeConfig = "bundleID: \(bundle) instance ID: Optional([_EXExtensionInstanceIdentifier: 00000000-0000-0000-0000-000000000001])"
+    private static let invalidation = "Assertion for extension process 'ExtensionProcess: \(probeConfig) pid: "
+    private static let launch = "Launching process with config: \(probeConfig)"
+    private static let created = "Created new process ExtensionProcess: bundleID: \(bundle) "
+
+    private static func predicate(for agent: Agent, includeAssertions: Bool, lifecycle: Bool) -> String {
+        let extra = lifecycle ? """
+         OR (processIdentifier == \(agent.pid) AND process == "fskit_agent" AND subsystem == "com.apple.extensionkit"
+          AND category == "launch" AND eventMessage CONTAINS "\(bundle)")
+        """ : ""
         let history = """
         (processIdentifier == \(agent.pid) AND process == "fskit_agent" AND subsystem == "com.apple.extensionkit"
           AND eventMessage BEGINSWITH "\(DiagnosticEvents.launchPrefix)")
         OR (process == "VolisleFS" AND subsystem == "Volisle.NTFSModule" AND category == "mount" AND eventMessage == "FSKit stage=activated")
         """
-        guard includeAssertions else { return history }
+        guard includeAssertions else { return history + extra }
         return history + """
          OR (process == "fskitd" AND subsystem == "com.apple.FSKit"
           AND (eventMessage == "\(zeroPID)" OR eventMessage == "\(assertionFailed)"))
@@ -78,12 +89,15 @@ public enum FSKitLaunchEvidence {
 
     static func inspect(from start: Date, through end: Date, scope: Scope,
                         symptom: Bool, progress: @Sendable (Segment) -> Void) async -> Verdict {
-        guard let agent = currentAgent() else { return .unknown }
+        // A transient identity/log read error must not silently reopen a
+        // known failed agent for the next disk. This never authorizes reset.
+        let fallback: Verdict = session.withLock { $0?.history.failed == true ? .connectionFailure : .unknown }
+        guard let agent = currentAgent() else { return fallback }
         let cached = session.withLock { $0?.agent == agent ? $0 : nil }
         let result = await inspect(agent: agent, cached: cached, from: start, through: end,
                                    scope: scope, symptom: symptom, progress: progress,
                                    identify: currentAgent, read: readLog)
-        guard !Task.isCancelled, currentAgent() == agent else { return .unknown }
+        guard !Task.isCancelled, currentAgent() == agent else { return fallback }
         if let resultSnapshot = result.snapshot {
             session.withLock { state in
                 var next = resultSnapshot
@@ -94,6 +108,7 @@ public enum FSKitLaunchEvidence {
                 state = next
             }
         }
+        if result.verdict == .unknown, cached?.history.failed == true { return .connectionFailure }
         return result.verdict
     }
 
@@ -136,7 +151,8 @@ public enum FSKitLaunchEvidence {
         guard budget > 0.15, !Task.isCancelled else { return nil }
         let limit = start + .seconds(budget)
         let q = Query(since: window.start, until: window.end,
-                      predicate: predicate(for: agent, includeAssertions: window.end == nil && window.segment != .confirmation),
+                      predicate: predicate(for: agent, includeAssertions: window.end == nil && window.segment != .confirmation,
+                                           lifecycle: window.segment == .confirmation),
                       timeout: budget - 0.1, segment: window.segment)
         var coverage: RecoveryDiagnostics.Coverage = .unavailable
         defer {
@@ -240,12 +256,18 @@ public enum FSKitLaunchEvidence {
         guard let lower = last.oldest, let cursor = last.through, lower < failure, failure <= cursor,
               cursor <= now, now.timeIntervalSince(cursor) < 300 else { return .unavailable }
         let deadline = ContinuousClock.now + .seconds(12)
-        let current = Window(start: max(agent.started, cursor.addingTimeInterval(-5)), end: nil,
+        // When there is no current symptom, read a recent failure and its
+        // surrounding lifecycle in one continuous query through the present.
+        let symptomatic = last.symptom.map { $0 <= now && now.timeIntervalSince($0) < 300 } ?? false
+        let checkExit = !symptomatic && now.timeIntervalSince(failure) < 600
+        let since = checkExit ? failure.addingTimeInterval(-301) : cursor.addingTimeInterval(-5)
+        let current = Window(start: max(agent.started, since), end: nil,
                              budget: 4, segment: .confirmation)
         let exact = Window(start: max(agent.started, failure.addingTimeInterval(-5)),
                            end: Date(timeIntervalSince1970: ceil(failure.timeIntervalSince1970 + 5)),
                            budget: 5, segment: .confirmation)
         var history = History()
+        var departure: Proof?
         var steps = [current]
         if failure <= current.start {
             steps.append(exact)
@@ -259,14 +281,13 @@ public enum FSKitLaunchEvidence {
             guard !Task.isCancelled, identify() == agent, Date() >= now else { return .unconfirmed }
             guard let batch else { return .unavailable }
             history.merge(batch.history)
+            if checkExit { departure = batch.departure }
             if let active = history.activation, active >= failure { return .unconfirmed }
             if let newer = history.failure, newer != failure { return .unconfirmed }
         }
         guard history.failure == failure, history.failed else { return .unconfirmed }
-        guard let symptom = last.symptom, symptom <= now, now.timeIntervalSince(symptom) < 300 else {
-            return .historyOnly(agent, failure)
-        }
-        return .confirmed(agent)
+        if symptomatic { return .confirmed(agent) }
+        return departure ?? .historyOnly(agent, failure)
     }
 
     /// A single snapshot restricted by effective UID. Do not accept a same-name
@@ -302,6 +323,38 @@ public enum FSKitLaunchEvidence {
     struct Batch {
         var history = History()
         var assertion = false
+        var departure: Proof?
+    }
+
+    // macOS 26.3 logs the exit of the singleton probe, then a new
+    // launch request and a nested ExtensionKit 2 / Cocoa 4099 on one
+    // thread. An exit alone, a process name or an unrelated 4099 is insufficient.
+    private struct Lifecycle {
+        var exit: (date: Date, pid: pid_t)?
+        var attempt: (date: Date, thread: UInt64)?
+
+        mutating func observe(_ message: String, time: Date, thread: UInt64?, normal: Bool) {
+            if message.hasPrefix(invalidation) {
+                self = Lifecycle()
+                let digits = message.dropFirst(invalidation.count).prefix(while: \.isNumber)
+                guard normal, let pid = pid_t(digits), pid > 1,
+                      message == invalidation + String(pid) + "' invalidated" else { return }
+                exit = (time, pid)
+            } else if message == launch {
+                attempt = nil
+                if normal, let thread, thread > 0 { attempt = (time, thread) }
+            } else if message.hasPrefix(created) {
+                self = Lifecycle()
+            }
+        }
+
+        func corroborate(_ agent: Agent, failure: Date, thread: UInt64?) -> Proof? {
+            guard let exit, let attempt, attempt.thread == thread,
+                  exit.date < attempt.date, attempt.date <= failure,
+                  failure.timeIntervalSince(exit.date) <= 300,
+                  failure.timeIntervalSince(attempt.date) <= 5 else { return nil }
+            return .departedProbe(agent, failure: failure, exited: exit.date, pid: exit.pid)
+        }
     }
 
     /// An assertion error has no bundle ID. Match the observed pair on a
@@ -318,6 +371,7 @@ public enum FSKitLaunchEvidence {
         stamps.locale = Locale(identifier: "en_US_POSIX")
         stamps.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSSZ"
         var batch = Batch()
+        var lifecycle = Lifecycle()
         var zeros: [UInt64: (pid_t, Date)] = [:]
         var previous: Date?
         for row in rows.dropLast() {
@@ -333,9 +387,21 @@ public enum FSKitLaunchEvidence {
             if path == agentPath {
                 guard event["processID"] as? pid_t == agent.pid, event["userID"] as? uid_t == agent.uid,
                       event["subsystem"] as? String == "com.apple.extensionkit" else { return nil }
+                let thread = event["threadID"] as? UInt64
+                if event["category"] as? String == "launch" {
+                    lifecycle.observe(message, time: time, thread: thread, normal: event["messageType"] as? String == "Default")
+                    if message.hasPrefix(created) || message.hasPrefix(invalidation) || message == launch {
+                        batch.departure = nil
+                    }
+                }
                 if let level = event["messageType"] as? String, level == "Error" || level == "Fault",
                    DiagnosticEvents.launchClassification(message) == DiagnosticEvents.launchConnection {
                     batch.history.failure = time
+                    batch.departure = nil
+                    if event["category"] as? String == "default" {
+                        batch.departure = lifecycle.corroborate(agent, failure: time, thread: thread)
+                    }
+                    lifecycle = Lifecycle()
                 }
             } else if path == "/usr/libexec/fskitd" {
                 guard probe.contains(time), event["userID"] as? uid_t == 0,
@@ -355,6 +421,8 @@ public enum FSKitLaunchEvidence {
                       event["category"] as? String == "mount", message == "FSKit stage=activated" {
                 // Creation and probe can precede an XPC check-in timeout.
                 batch.history.activation = time
+                lifecycle = Lifecycle()
+                batch.departure = nil
             }
         }
         return batch

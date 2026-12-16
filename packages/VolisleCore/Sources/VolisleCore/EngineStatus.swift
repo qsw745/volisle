@@ -10,6 +10,14 @@ public final class EngineStatus {
     private let engine: any FileSystemAdapter
     public private(set) var launchStage: RecoveryDiagnostics.Segment?
     private var lastSample: FSKitLaunchProbe.Result?
+    private var mountTimedOut = false
+
+    /// A real write timeout is a reason to stop submitting disks, never
+    /// proof permitting an agent reset. Require an interactive recheck.
+    public func recordMountTimeout() {
+        mountTimedOut = true
+        lastSample = .timedOut
+    }
     public private(set) var awaitingRecoveryVerification = false
     public var launchResult: FSKitLaunchProbe.Result? {
         if awaitingRecoveryVerification, lastSample?.blocksWrite != true { return .serviceFailure }
@@ -26,9 +34,11 @@ public final class EngineStatus {
     public func finishRecoveryVerification() {
         guard lastSample == .responded else { return }
         awaitingRecoveryVerification = false
+        mountTimedOut = false
     }
 
     func checkedResult(_ result: FSKitLaunchProbe.Result) -> FSKitLaunchProbe.Result {
+        if mountTimedOut && !result.blocksWrite { return .timedOut }
         guard awaitingRecoveryVerification, !result.blocksWrite else { return result }
         // Empty-device checks (including manual scans) cannot complete the
         // post-reset transaction. Only a verified, detached fixture can.
@@ -67,6 +77,7 @@ public final class EngineStatus {
 
     func sampleLaunch(manual: Bool, fresh: Bool = false,
                       measure: @escaping @Sendable () async -> FSKitLaunchProbe.Result) async -> FSKitLaunchProbe.Result {
+        if mountTimedOut && !manual { return launchResult ?? .timedOut }
         if let active = launchTask {
             let result = await active.value
             if !fresh || Task.isCancelled { return result }
@@ -94,6 +105,10 @@ public final class EngineStatus {
             if manual { job.cancel() }
         }
         guard !Task.isCancelled, !job.isCancelled else { return .inconclusive }
+        if mountTimedOut && !awaitingRecoveryVerification {
+            if manual && value == .responded { mountTimedOut = false }
+            else if !value.blocksWrite { lastSample = .timedOut; return .timedOut }
+        }
         lastSample = value
         lastFailure = value.blocksWrite ? .now : nil
         return value

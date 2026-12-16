@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.26 · 2026 年 12 月 16 日</h2><ul>
+<li>在 macOS 26 上，升级后如果系统无法启动盘屿扩展，即使旧扩展进程已经退出，盘屿也能在核实连接故障后提供手动恢复。请先安全推出外接盘和磁盘映像，再前往“设置 → 权限与扩展 → NTFS 引擎”检查扩展。</li>
+<li>开启读写超时后，盘屿会暂停自动尝试，并检查系统是否仍占用设备。若设备仍忙，请勿强制推出或直接拔盘。</li>
+</ul>
 <h2>0.9.25 · 2026 年 12 月 16 日</h2><ul>
 <li>在 macOS 26 上，开启 NTFS 读写前会先检查扩展响应。检测到扩展启动失败或响应超时时，本次不会卸载原来的磁盘。</li>
 <li>可在设置的“NTFS 引擎”中单独检查扩展。检查不需要连接硬盘，也不会修改权限或停止系统服务。</li>

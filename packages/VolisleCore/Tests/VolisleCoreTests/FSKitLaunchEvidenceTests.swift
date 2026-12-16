@@ -51,6 +51,41 @@ struct FSKitLaunchEvidenceTests: Sendable {
                        probe: probe)?.history.failed == true
     }
 
+    @Test func departedProbeRequiresFreshOrderedLifecycleAndSameLaunchThread() async throws {
+        let config = "bundleID: top.qisw.volisle.filesystem instance ID: Optional([_EXExtensionInstanceIdentifier: 00000000-0000-0000-0000-000000000001])"
+        let exit = "Assertion for extension process 'ExtensionProcess: \(config) pid: 7343' invalidated"
+        let launch = "Launching process with config: " + config
+        let fields: [String: Any] = ["threadID": 42, "category": "launch", "messageType": "Default"]
+        let exited = try entry(-12, exit, change: fields)
+        let attempt = try entry(-0.01, launch, change: fields)
+        let fault = try entry(change: ["threadID": 42])
+        let last = Evidence.Snapshot(agent: agent, through: reference.addingTimeInterval(1), oldest: agent.started,
+                                     history: .init(failure: reference))
+        func proof(_ rows: [String]) async -> Evidence.Proof {
+            let data = stream(rows)
+            return await Evidence.recoveryProof(last, identify: { agent }) { q in
+                #expect(q.predicate.contains("category == \"launch\""))
+                return data
+            }
+        }
+        #expect(await proof([exited, attempt, fault]) == .departedProbe(agent, failure: reference,
+            exited: reference.addingTimeInterval(-12), pid: 7343))
+        for rows in try [
+            [attempt, fault], [exited, fault], [exited, attempt, entry(change: ["threadID": 41])],
+            [exited, entry(-6, launch, change: fields), fault],
+            [entry(-12, exit.replacingOccurrences(of: "7343", with: "0"), change: fields), attempt, fault],
+            [entry(-12, exit.replacingOccurrences(of: "001])", with: "002])"), change: fields), attempt, fault],
+            [exited, entry(-1, created, change: fields), attempt, fault],
+            [exited, attempt, fault, entry(1, created, change: fields)],
+            [exited, attempt, fault, entry(1, launch, change: fields)]
+        ] {
+            #expect(await proof(rows) == .historyOnly(agent, reference))
+        }
+        #expect(await proof([exited, attempt, fault, try entry(1, activated)]) == .unconfirmed)
+        #expect(await proof([exited, attempt, fault, try entry(1)]) == .unconfirmed)
+        #expect(await proof([exited, attempt, fault, "{"]) == .unavailable)
+    }
+
     @Test func onlyTheCurrentUsersAgentCanEstablishTheSpecificFailure() throws {
         let valid = try entry()
         #expect(check([valid]))

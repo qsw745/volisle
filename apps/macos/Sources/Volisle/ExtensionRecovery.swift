@@ -32,6 +32,7 @@ import VolisleCore
         let id = UUID()
         fileprivate let agent: Agent
         fileprivate let resident: Resident?
+        fileprivate let proof: FSKitLaunchEvidence.Proof
         fileprivate let deadline: ContinuousClock.Instant
     }
 
@@ -166,14 +167,16 @@ import VolisleCore
     // Sparkle removes the previous bundle after swapping it. Security
     // cannot construct a file-backed SecCode for the remaining probe in
     // that case. Only accept kernel-validated CodeDirectories from the
-    // signed 0.9.24 (110) release, in either architecture. Never use this
+    // signed builds 110 and 111, in either architecture. Never use this
     // exception to establish the newly installed extension's identity.
     static func knownPreviousProbe(status: UInt32, digest: Data) -> Bool {
         let validRuntime: UInt32 = 0x00010001  // CS_VALID | CS_RUNTIME
         guard status & validRuntime == validRuntime, digest.count == 20 else { return false }
         switch digest.map({ String(format: "%02x", $0) }).joined() {
         case "82a90951403949f0e73a9343b46a6769a79a0d35",
-             "f3ee2972187a561d2075cec52b296e1742b813a2": return true
+             "f3ee2972187a561d2075cec52b296e1742b813a2",
+             "cbf5fb9c11c4c868e9fc580f702557c6d97e3352",
+             "79fee41a0b5993f27685246c3d442eee207d3633": return true
         default: return false
         }
     }
@@ -260,7 +263,7 @@ import VolisleCore
         guard agent != attempted else { return .failure(.attempted) }
         var resident = ticket?.resident
         var firstRead = ticket == nil
-        var verified = false
+        var verified: FSKitLaunchEvidence.Proof?
         var requiredResident: Resident?
         var backoff = Backoff()
         while true {
@@ -269,7 +272,7 @@ import VolisleCore
             guard checks.supported(), checks.launchFailed() else { return .failure(.unsupported) }
             // Read process activity before slow proof collection. Keep the
             // full media scans together at the last pre-interrupt check.
-            if verified, let blocker = checks.media() { return .failure(blocker) }
+            if verified != nil, let blocker = checks.media() { return .failure(blocker) }
             let activity: Activity
             switch checks.activity() {
             case .failure(let reason): return .failure(reason)
@@ -285,14 +288,14 @@ import VolisleCore
                 guard let pause = backoff.next(at: now) else { return .failure(blocker) }
                 if let ticket, now + pause >= ticket.deadline { return .failure(.expired) }
                 do { try await checks.sleep(pause) } catch { return .failure(.operation) }
-                verified = false
+                verified = nil
                 continue
             }
-            if verified {
+            if let verified {
                 if let requiredResident, activity.resident != requiredResident { return .failure(.evidence) }
                 guard !Task.isCancelled, stillIdle(), checks.idle() else { return .failure(.operation) }
                 if let ticket, ticket.deadline <= checks.now() { return .failure(.expired) }
-                return .success(ticket ?? Request(agent: agent, resident: resident, deadline: checks.now() + .seconds(60)))
+                return .success(ticket ?? Request(agent: agent, resident: resident, proof: verified, deadline: checks.now() + .seconds(60)))
             }
             guard await checks.ready(), !Task.isCancelled, stillIdle() else { return .failure(.operation) }
             let proof = await checks.proof()
@@ -307,10 +310,15 @@ import VolisleCore
                 guard current == agent, let resident, agent.started <= resident.started,
                       resident.started < failure, checks.mismatchedBuild(resident) else { return .failure(.evidence) }
                 requiredResident = resident
+            case .departedProbe(let current, _, _, _):
+                // No process to authenticate. Require the exact exit / launch
+                // failure pair again, with no resident on either side of the read.
+                guard current == agent, resident == nil else { return .failure(.evidence) }
             case .confirmed(let current):
                 guard current == agent else { return .failure(.identity) }
             }
-            verified = true
+            if let ticket, ticket.proof != proof { return .failure(.evidence) }
+            verified = proof
         }
     }
 

@@ -121,12 +121,13 @@ print "源码包 $n 个文件与发布提交 ${release_commit:0:7} 一致"
 
 step "8/10 上线"
 site_name=$(date +%Y%m%d)-$version-build$build
-previous_site=$(ssh -o BatchMode=yes $VOLISLE_DEPLOY_HOST readlink $VOLISLE_SITE_DIR | xargs basename)
 zsh scripts/deploy-website.sh check $out/site-stage $site_name
 git add apps/web config/release-readiness.json docs/testing packaging/homebrew
 git commit -qm "chore: 官网与更新目录同步 $version"
 ask "即将把 $version 发布到 https://qisw.top/volisle/ ，老用户会收到更新提示；随后把对应源码快照推送到公开仓库 qsw745/volisle。"
 zsh scripts/deploy-website.sh deploy $out/site-stage $site_name | tail -3
+previous_site=$(<"$out/site-stage.previous-release")
+previous_site=${previous_site:t}
 
 step "9/10 标签与推送"
 git tag -a v$version $release_commit -m "盘屿 $version（构建 $build）"

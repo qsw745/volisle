@@ -111,6 +111,7 @@ public extension MountCycleClientBackend {
     public var didKeepWriteSession: (@MainActor (UUID?) -> Void)?
     /// Each operation that reached its end, for the diagnostics history.
     var checkExtension: (@MainActor () async -> FSKitLaunchProbe.Result)?
+    var mountTimedOut: (@MainActor () -> Void)?
     public var operationFinished: (@MainActor (HelperMountOperation) -> Void)?
     private var initialized = false
     /// The write session whose rollback notice has been shown.
@@ -396,6 +397,8 @@ public extension MountCycleClientBackend {
             try record.validate()
             // A write intent cannot be satisfied by a read-only operation.
             guard (intent.purpose == .readWrite) == record.isWrite else { throw HelperServiceError.invalidReply }
+            if record.isWrite, record.failure == .mountTimedOut,
+               operation?.id != record.id || operation?.failure != .mountTimedOut { mountTimedOut?() }
             operation = record
             switch record.phase {
             case .finished:

@@ -30,6 +30,7 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
     public var didKeepWriteSession: (@MainActor (UUID?) -> Void)?
     public var checkExtension: (@MainActor () async -> FSKitLaunchProbe.Result)?
     public var automaticWriteAllowed: (@MainActor (VolumeSnapshot) -> Bool)?
+    public var mountTimedOut: (@MainActor () -> Void)?
     public var operationFinished: (@MainActor (HelperMountOperation) -> Void)?
 
     /// `deviceKey`: the VolumeSnapshot.deviceGroup a request's disk is on now, nil when not connected.
@@ -59,6 +60,7 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         slot.didEndWriteSession = { [weak self] id, clean in self?.didEndWriteSession?(id, clean) }
         slot.didKeepWriteSession = { [weak self] id in self?.didKeepWriteSession?(id) }
         slot.checkExtension = { [weak self] in await self?.checkExtension?() ?? .inconclusive }
+        slot.mountTimedOut = { [weak self] in self?.mountTimedOut?() }
         slot.operationFinished = { [weak self] record in self?.operationFinished?(record) }
         slots.append(slot)
         slotIDs[ObjectIdentifier(slot)] = id
