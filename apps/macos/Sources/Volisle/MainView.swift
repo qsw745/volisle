@@ -44,6 +44,7 @@ struct MainView: View {
     @State private var staleRepairTarget: CheckMarkerTarget?
     @State private var markerResult: String?
     @State private var showCopies = false
+    @State private var showingExtensionCheck = false
     @State private var choosingCopy = false
     @State private var copySelectionTask: Task<Void, Never>?
     @State private var photos = PhotoLibraryExport()
@@ -81,6 +82,7 @@ struct MainView: View {
             let phase = mountCycle.slots.first(where: \.isBusy)?.operation?.phase
             return named(phase?.progressMessage ?? String(localized: "正在检查磁盘，请稍候…"))
         }
+        if let issue = engineStatus.launchProblem, actions.lastError == nil, !mountCycle.needsAttention { return issue }
         let errors: [String?] = [actions.lastError, autoMount.lastError, manualMount.lastError]
         if let error = errors.compactMap({ $0 }).first { return error }
         if let notice = actions.notice { return notice }
@@ -231,7 +233,10 @@ struct MainView: View {
             }
             Group {
                 if let selected, bitLocker.isBitLocker(selected) {
-                    BitLockerDetail(volume: selected, bitLocker: bitLocker) {
+                    BitLockerDetail(volume: selected, bitLocker: bitLocker, prepareWrite: {
+                        if let message = await engineStatus.checkLaunch().errorDescription { throw BitLockerError.failed(message) }
+                        guard discovery.revalidate(selected.identity)?.bsdName == selected.bsdName else { throw VolumeError.identityChanged }
+                    }) {
                         if discovery.volumes.filter({ $0.deviceGroup == selected.deviceGroup }).count > 1 { ejecting = selected }
                         else { eject(selected) }
                     }
@@ -308,7 +313,8 @@ struct MainView: View {
             .safeAreaInset(edge: .bottom) {
                 if let message = bottomMessage {
                     HStack(alignment: .top, spacing: 8) {
-                        let error = barCycle?.lastError != nil || mountCycle.lastError != nil || actions.lastError != nil
+                        let checkingExtension = engineStatus.launchProblem == message
+                        let error = checkingExtension || barCycle?.lastError != nil || mountCycle.lastError != nil || actions.lastError != nil
                             || autoMount.lastError != nil || manualMount.lastError != nil
                         Image(systemName: error ? "exclamationmark.circle" : "checkmark.circle")
                         DiskStatusMessage(message: message,
@@ -316,7 +322,9 @@ struct MainView: View {
                                               ? barCycle?.operation?.failure : nil,
                                           error: error)
                         Spacer()
-                        if barCycle?.operation?.failure == .extensionUnavailable && !mountCycle.isBusy && !mountCycle.needsAttention {
+                        if checkingExtension {
+                            Button("检查扩展…") { showingExtensionCheck = true }
+                        } else if barCycle?.operation?.failure == .extensionUnavailable && !mountCycle.isBusy && !mountCycle.needsAttention {
                             Button("打开文件系统扩展设置") { SetupLinks.fileSystemExtensions() }
                         }
                         if let target = checkMarkerTarget {
@@ -329,7 +337,7 @@ struct MainView: View {
                             Button("管理拷贝…") { showCopies = true }
                         }
                         if mountCycle.isBusy || markerClearer.isWorking || windowsLog.isWorking || staleEntries.isWorking { ProgressView().controlSize(.small) }
-                        else if message == writingSummary { EmptyView() }
+                        else if message == writingSummary || checkingExtension { EmptyView() }
                         // A healthy session of the selected disk ends from its own page; the bar
                         // offers it for another disk, or when something needs attention.
                         else if let bar = barCycle, !bar.requiresRestart,
@@ -503,6 +511,9 @@ struct MainView: View {
         } message: { Text(markerResult ?? "") }
         .sheet(item: $healthSnapshot) { value in DiagnosticsView(snapshot: value, showHealth: true) }
         .sheet(item: $diskFeedback) { value in FeedbackView { value } }
+        .sheet(isPresented: $showingExtensionCheck) {
+            ExtensionCheckView(engine: engineStatus)
+        }
         .sheet(item: $checkingDisk) { volume in
             DiskCheckView(volumeName: volume.name,
                           items: { readiness(volume, diskErrors: $0) }, perform: { perform($0, for: volume) },
@@ -548,6 +559,8 @@ struct MainView: View {
         return nil
     }
     private func offerSetup() {
+        // Sparkle intentionally unregisters the helper before relaunch.
+        guard UpdateAppDelegate.registered?.maintenance.blocking != true else { return }
         let forced = UserDefaults.standard.bool(forKey: "VolisleShowSetupGuide")  // support and screenshots
         guard forced || installMoveReason == nil else { return }
         guard !setupOffered, forced || (setupReason != nil && helperService.hasChecked &&
@@ -591,7 +604,8 @@ struct MainView: View {
             designRefusal: DailyWriteAvailability.refusal(current)?.errorDescription, writeHolder: writeHolder(for: current),
             writable: mountCycle.isWritable(current), lastFailure: lastFailure, diskErrors: diskErrors,
             previousUnreadableRecord: checkWarnings.contains(current.identity),
-            skippedAfterTimeout: autoMount.skippedAfterTimeout.contains(current.identity.connection)))
+            skippedAfterTimeout: autoMount.skippedAfterTimeout.contains(current.identity.connection),
+            extensionProblem: engineStatus.launchProblem))
     }
     private func perform(_ action: DiskReadiness.Action, for volume: VolumeSnapshot) {
         guard let current = discovery.volumes.first(where: { $0.identity == volume.identity }) else { return }

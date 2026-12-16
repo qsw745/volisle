@@ -8,11 +8,12 @@ struct VolisleApp: App {
     @State private var updates: AppUpdates
     @State private var selection: VolumeIdentity?
     @State private var checkWarnings = CheckWarningHistory()
-    @State private var bitLocker = BitLockerController()
+    @State private var bitLocker: BitLockerController
     @State private var discovery: DiskDiscovery
     @State private var actions: DiskActions
     @State private var autoMount: AutoMountController
     @State private var engineStatus: EngineStatus
+    @State private var recovery: ExtensionRecovery
     @State private var mountCycle: MountCycles
     @State private var manualMount: ManualMountController
     @State private var runtime: BackgroundDiskRuntime
@@ -35,8 +36,12 @@ struct VolisleApp: App {
         let engine = ReadOnlyFSKitEngine(expectedExtension: Bundle.main.bundleURL.appendingPathComponent("Contents/Extensions/VolisleFS.appex"),
                                         identifier: (Bundle.main.bundleIdentifier ?? "top.qisw.volisle") + ".filesystem", dailyWrites: DailyWriteAvailability.enabled)
         let coordinator = MountCoordinator(engine: engine, resolver: discovery)
-        _manualMount = State(initialValue: ManualMountController(coordinator: coordinator, resolver: discovery))
+        let manualMount = ManualMountController(coordinator: coordinator, resolver: discovery)
+        let bitLocker = BitLockerController()
+        _bitLocker = State(initialValue: bitLocker)
+        _manualMount = State(initialValue: manualMount)
         let engineStatus = EngineStatus(engine: engine)
+        mountCycle.checkExtension = { await engineStatus.checkLaunch() }
         let helperService = HelperServiceController()
         let updates = AppUpdates(cycle: mountCycle, helper: helperService)
         _updates = State(initialValue: updates)
@@ -46,8 +51,9 @@ struct VolisleApp: App {
             coordinator: coordinator, helperEnable: { volume in
                 if let refusal = DailyWriteAvailability.refusal(volume) { throw refusal }
                 guard DailyWriteAvailability.allows(volume), mountCycle.writeRefusal(for: volume) == nil else { throw VolumeError.busy }
-                guard await mountCycle.startWrite(volume, resolver: discovery) else { throw AutoMountDeferred() }
+                guard await mountCycle.startAutomaticWrite(volume, resolver: discovery) else { throw AutoMountDeferred() }
                 guard mountCycle.isWritable(volume) else {
+                    if engineStatus.launchProblem != nil { throw AutoMountReported() }
                     throw mountCycle.session(for: volume)?.lastError == nil ? VolumeError.mountNotVerified : AutoMountReported()
                 }
             }, helperReady: {
@@ -60,6 +66,9 @@ struct VolisleApp: App {
                 !updates.maintenance.blocking && helperService.state == .connected && helperService.fullDiskAccess != false
                     && mountCycle.isReady && !mountCycle.isBusy && mountCycle.hasFreePlace
             })
+        mountCycle.automaticWriteAllowed = { [weak autoMount] volume in
+            autoMount?.allowsPendingWrite(volume, in: discovery.volumes) == true
+        }
         autoMount.recentTimeout = { volume in
             guard let operation = mountCycle.latestWrite(for: volume), operation.failure == .mountTimedOut else { return false }
             return AutoMountController.shouldSkipAfterTimeout(operation, history: OperationHistory.entries())
@@ -106,6 +115,12 @@ struct VolisleApp: App {
         }
         mountCycle.operationFinished = { OperationHistory.record($0) }
         _copies = State(initialValue: copies)
+        _recovery = State(initialValue: ExtensionRecovery(engine: engineStatus, adapter: engine) {
+            mountCycle.holdsNothing && !updates.maintenance.blocking && !helperService.isBusy
+                && helperService.state == .connected && actions.activeDevices.isEmpty && manualMount.activeDevices.isEmpty
+                && autoMount.activeConnections.isEmpty && bitLocker.working.isEmpty && bitLocker.unlocked.isEmpty
+                && bitLocker.unverified.isEmpty && !copies.jobs.contains { $0.running || $0.isPausing || $0.isCancelling }
+        })
         let runtime = BackgroundDiskRuntime(discovery: discovery, actions: actions,
             automatic: autoMount, cycle: mountCycle, engine: engineStatus, helper: helperService, updates: updates.maintenance, copies: copies)
         _runtime = State(initialValue: runtime)
@@ -121,6 +136,7 @@ struct VolisleApp: App {
         Window("盘屿", id: "main") {
             MainView(discovery: discovery, engineStatus: engineStatus, actions: actions, autoMount: autoMount, manualMount: manualMount, mountCycle: mountCycle, helperService: helperService,
                      copies: copies, bitLocker: bitLocker, checkWarnings: checkWarnings, refreshRuntime: { await runtime.refresh() }, selection: $selection)
+                .environment(recovery)
                 .interfaceStyle()
                 .frame(minWidth: 700, minHeight: 430)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
@@ -158,6 +174,7 @@ struct VolisleApp: App {
         Settings {
             SettingsView(discovery: discovery, engineStatus: engineStatus, autoMount: autoMount,
                          helperService: helperService, mountCycle: mountCycle, checkWarnings: checkWarnings, updates: updates, refreshRuntime: { await runtime.refresh() })
+                .environment(recovery)
                 .interfaceStyle()
                 .frame(minWidth: 710, idealWidth: 760, minHeight: 460, idealHeight: 540)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)

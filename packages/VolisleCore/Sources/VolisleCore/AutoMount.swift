@@ -187,12 +187,12 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
                 // Missing prerequisites do not consume the connection's attempt.
                 // Actual failures do: no automatic busy/unsafe retry loop.
                 self.attempted.insert(connection); didAttempt = true
-                if let request = self.writeRequest(fresh) { self.attemptedRequests[connection] = request }
+                self.attemptedRequests[connection] = self.writeRequest(fresh)
                 do {
                     if let helperEnable = self.helperEnable {
-                        // Once delegated, the persistent helper owns recovery.
-                        // A DA callback announcing our successful write mount
-                        // must not cancel the client's verification loop.
+                        // The client rechecks authorization before submission.
+                        // After that point DA may announce our own write mount;
+                        // it must not cancel the client's verification loop.
                         self.helperRunning.insert(connection)
                         try await helperEnable(fresh)
                     }
@@ -201,6 +201,14 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
                 catch is CancellationError { }
                 catch is AutoMountReported { autoMountLog.notice("自动读写未完成，原因已由挂载流程显示") }
                 catch is AutoMountDeferred {
+                    // Revoked before submission: no busy retry, no spent attempt.
+                    // A later opt-in or new copy will reconcile independently.
+                    guard let live = self.current.first(where: { $0.identity == fresh.identity }),
+                          self.eligible(live, in: self.current) else {
+                        self.attempted.remove(connection)
+                        self.deferrals[connection] = nil; self.notBefore[connection] = nil
+                        return
+                    }
                     let count = (self.deferrals[connection] ?? 0) + 1
                     self.deferrals[connection] = count
                     didAttempt = false
@@ -245,6 +253,18 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
         }
     }
     public func stop() { for task in pending.values { task.cancel() } }
+    /// Use the discovery snapshot from the same turn as the last resolution,
+    /// not the previous observation callback. Never extend a pending request
+    /// to a different copy or an ambiguous connection.
+    public func allowsPendingWrite(_ volume: VolumeSnapshot, in volumes: [VolumeSnapshot]) -> Bool {
+        let connection = volume.identity.connection
+        guard helperRunning.contains(connection), !Task.isCancelled,
+              volumes.contains(where: { $0.identity == volume.identity && $0.bsdName == volume.bsdName }),
+              volume.foreignDriver == nil, eligible(volume, in: volumes) else { return false }
+        let request = writeRequest(volume)
+        guard request == attemptedRequests[connection] else { return false }
+        return request != nil || volume.mountState != .readOnly || !recentTimeout(volume)
+    }
     private func eligible(_ volume: VolumeSnapshot, in volumes: [VolumeSnapshot]) -> Bool {
         let copying = writeRequest(volume) != nil
         guard volume.isNTFS, volume.isExternal, !volume.isProtected,

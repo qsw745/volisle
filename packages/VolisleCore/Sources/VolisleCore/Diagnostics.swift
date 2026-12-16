@@ -23,11 +23,13 @@ public struct DiagnosticReport: Codable, Sendable {
     public let mac: String?
     public private(set) var helper: HelperSummary?
     public let automaticWrite: Bool?
+    /// Frozen with the other status fields, before asynchronous log collection.
+    var recovery: RecoveryDiagnostics.Snapshot?
     /// External volumes by position: kind, state and a size range only.
     public let volumes: [VolumeSummary]?
     /// How the last disk operations ended, newest first.
     public let history: [HistoryItem]?
-    /// Volisle's own recent log lines, cleaned (see DiagnosticEvents).
+    /// Cleaned app logs and fixed FSKit classifications (see DiagnosticEvents).
     public var events: [DiagnosticEvents.Line]?
     /// Why there are no log lines, when there are none.
     public var eventsNote: String?
@@ -136,6 +138,7 @@ public struct DiagnosticReport: Codable, Sendable {
         self.lastRefusal = lastRefusal.map(OperationSummary.init)
         self.helper = helper
         self.automaticWrite = automaticWrite
+        self.recovery = RecoveryDiagnostics.snapshot()
         self.mac = mac
         self.history = history.map { .init(time: $0.time, failedAt: $0.failedAt, purpose: $0.purpose, phase: $0.phase,
                                            failure: $0.failure, recoveryFailure: $0.recoveryFailure) }
@@ -303,8 +306,15 @@ public struct DiagnosticReport: Codable, Sendable {
         } else if signals[.timeout] != nil || signals[.deadline] != nil {
             clues.append(String(localized: "运行日志中出现过挂载超时。"))
         }
-        if signals[.unavailable] != nil || failures.contains(HelperDiskFailure.extensionUnavailable.rawValue) {
+        if signals[.launchConnection] != nil {
+            clues.append(String(localized: "系统曾无法启动盘屿的文件系统扩展（ExtensionKit 2，连接错误 4099）。"))
+        } else if signals[.launchFailed] != nil {
+            clues.append(String(localized: "系统曾无法启动盘屿的文件系统扩展。"))
+        } else if signals[.unavailable] != nil || failures.contains(HelperDiskFailure.extensionUnavailable.rawValue) {
             clues.append(String(localized: "曾出现文件系统扩展调用异常。"))
+        }
+        if signals[.checkInConnection] != nil {
+            clues.append(String(localized: "系统与文件系统扩展建立连接时曾出现错误 4099，无法确认涉及的是盘屿扩展。"))
         }
         if failures.contains(HelperDiskFailure.ntfsDirty.rawValue) {
             clues.append(String(localized: "曾因 NTFS 需要检查而拒绝写入。"))
@@ -360,6 +370,7 @@ public struct DiagnosticReport: Codable, Sendable {
         }
         if let automaticWrite { lines.append(String(localized: "自动开启读写：\(automaticWrite ? String(localized: "开") : String(localized: "关"))")) }
         if let lastRefusal { lines.append(String(localized: "上次被拒绝的操作：\(lastRefusal.text)")) }
+        if let recovery { lines.append(recovery.text) }
         if let volumes {
             lines.append("")
             lines.append(String(localized: "—— 外接卷 ——"))

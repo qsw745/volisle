@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.24</title><pubDate>Tue, 15 Dec 2026 08:51:21 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.24
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.25</title><pubDate>Wed, 16 Dec 2026 03:46:26 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.25
 
-· 打开反馈窗口即可先看诊断摘要、填写问题。加载日志时可选“仅附摘要”，无需等待，也不会附带运行日志。
-· 选中外接磁盘，打开“更多 → 磁盘健康”，查看近 24 小时的读写错误，以及各分区的备份和排查建议。
-· 设备和连接方式支持时，可手动读取 S.M.A.R.T. 状态。查询不会写入磁盘，未见预警也不能排除硬件故障。
-· NTFS 读写挂载超时后，诊断报告会根据可用日志显示等待时长、FSKit 扩展最后记录的阶段和后台恢复结果。
+· 在 macOS 26 上，开启 NTFS 读写前会先检查扩展响应。检测到扩展启动失败或响应超时时，本次不会卸载原来的磁盘。
+· 可在设置的“NTFS 引擎”中单独检查扩展。检查不需要连接硬盘，也不会修改权限或停止系统服务。
+· 确认盘屿扩展连接故障后，可在安全推出所有外接盘和磁盘映像后手动尝试恢复。重置会中断当前账户的文件系统扩展请求，需要再次确认。盘屿会用自带的只读测试映像验证扩展能否挂载和读取文件。你的硬盘仍需单独验证读写。
+· 诊断报告会单独标出系统曾经无法启动盘屿扩展的记录，方便区分扩展故障和磁盘问题。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.24-110-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.24
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.25-111-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.25
 
-· Preview the diagnostic summary and write your feedback while logs load. Choose “Summary Only” to send feedback right away without runtime logs.
-· Select an external disk and open More → Disk Health to review I/O errors from the past 24 hours. Each partition has its own backup or troubleshooting advice.
-· On supported drives and connections, you can manually check S.M.A.R.T. status without writing to the disk. A drive can still have hardware problems even if it reports no warnings.
-· If an NTFS read/write mount times out, the diagnostic report uses available logs to show how long it took, the last recorded FSKit stage and the recovery outcome.
+· On macOS 26, Volisle checks the NTFS extension before switching to read/write mode. If it detects a launch failure or timeout, it leaves the original mount in place.
+· Check the extension from NTFS Engine in Settings, even without a drive connected. The check does not change permissions or stop system services.
+· After a confirmed extension connection failure, safely eject all external drives and disk images to try manual recovery. Resetting interrupts file system extension requests for this account and requires confirmation. Volisle then mounts a built-in read-only test image and checks that it can read a file. You still need to verify read/write access on your own drive.
+· Diagnostics now distinguish past extension launch failures from disk issues.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.24-110-source.tar.gz</description><sparkle:version>110</sparkle:version><sparkle:shortVersionString>0.9.24</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.24-110-universal.zip" length="13066940" type="application/octet-stream" sparkle:edSignature="e9QJkhlD+7aVeTtjwadJySSvxXymyvViKa2zBmoLINCjAT/WQIpGinJVbVXRFmoslwJSO5FL6aRDg+egATDqAA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: tBKkUhxoHE0sZnXrTY2KQUPF22aSzrAitLB6jyzEFIhtMsjtS+bEuewWrm1qhT4erkkjA7iLGFgjWkvk2O58BQ==
-length: 2585
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.25-111-source.tar.gz</description><sparkle:version>111</sparkle:version><sparkle:shortVersionString>0.9.25</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.25-111-universal.zip" length="14017012" type="application/octet-stream" sparkle:edSignature="B8j7AuFNV//dpoxe872qyrPJUS7LN+uXnqV50loQSs5MZ/LYX4gY/ZKFMWNdo3kxjuf8YIIISAfeVQJ6l9A2BA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: EZD8Us/wbny1DNtHCbW58emMa5NoO2mD6HjgT/zwv9Ksbka2XdhS1D7pXWyI49YZeI65gZwtJBKWBhPxQVDiBA==
+length: 2831
 -->

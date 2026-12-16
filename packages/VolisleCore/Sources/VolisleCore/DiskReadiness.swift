@@ -23,6 +23,7 @@ public enum DiskReadiness {
         public var helperError: String?
         public var fullDiskAccess: Bool?
         public var extensionAvailable: Bool
+        public var extensionProblem: String?
         public var extensionReason: String
         public var isNTFS: Bool
         public var isUnrecognizedWindows: Bool
@@ -45,7 +46,8 @@ public enum DiskReadiness {
                     foreignDriver: ForeignNTFSDriver? = nil, mountState: MountState = .unknown,
                     designRefusal: String? = nil, writeHolder: String? = nil, writable: Bool, lastFailure: HelperDiskFailure? = nil,
                     diskErrors: DiskErrors = .notChecked, previousUnreadableRecord: Bool = false,
-                    skippedAfterTimeout: Bool = false) {
+                    skippedAfterTimeout: Bool = false, extensionProblem: String? = nil) {
+            self.extensionProblem = extensionProblem
             self.helper = helper; self.helperError = helperError; self.fullDiskAccess = fullDiskAccess
             self.extensionAvailable = extensionAvailable; self.extensionReason = extensionReason
             self.isNTFS = isNTFS; self.isUnrecognizedWindows = isUnrecognizedWindows
@@ -113,6 +115,9 @@ public enum DiskReadiness {
 
     private static func fileSystemExtension(_ inputs: Inputs) -> Item {
         let title = String(localized: "文件系统扩展“盘屿 NTFS”")
+        if inputs.extensionAvailable, let problem = inputs.extensionProblem, !inputs.writable {
+            return .init(id: "extension", title: title, status: .problem, detail: problem, action: nil)
+        }
         if inputs.extensionAvailable {
             let invocation = MountInvocation(writable: inputs.writable, failure: inputs.lastFailure)
             switch invocation {

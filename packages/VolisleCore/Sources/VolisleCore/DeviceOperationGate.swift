@@ -40,6 +40,15 @@ public final class DeviceOperationGate: @unchecked Sendable {
     func suspendNewOperations(_ scope: Scope = .all) -> UUID {
         lock.withLock { let id = UUID(); barriers[id] = scope; return id }
     }
+    /// Temporarily exclude new operations while an explicitly confirmed
+    /// recovery is being revalidated. Do not settle or cancel existing work.
+    @MainActor public func whileIdle<T>(_ body: @MainActor (_ stillIdle: @MainActor () -> Bool) async -> T) async -> T? {
+        let pause = suspendNewOperations()
+        defer { resumeOperations(pause) }
+        guard !hasOtherOperations(excluding: pause) else { return nil }
+        return await body { !self.hasOtherOperations(excluding: pause) }
+    }
+
     /// Widens or narrows a pause in place, so there is never a moment without it.
     func change(_ id: UUID, to scope: Scope) { lock.withLock { if barriers[id] != nil { barriers[id] = scope } } }
     func resumeOperations(_ id: UUID) { _ = lock.withLock { barriers.removeValue(forKey: id) } }

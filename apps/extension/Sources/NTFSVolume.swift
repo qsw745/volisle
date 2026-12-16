@@ -656,6 +656,13 @@ final class NTFSVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperati
         MountTrace.mark("activate")
         do {
             let root = try activateVolume(options: options)
+            #if VOLISLE_DAILY_WRITES
+            // A successful read-only recovery handshake is not a write
+            // activation. Keep the two outcomes distinct in diagnostics.
+            let activatedReadOnly = operationLock.withLock { self.readOnly }
+            if activatedReadOnly { MountTrace.mark("readOnly") }
+            else { MountTrace.mark("readWrite") }
+            #endif
             MountTrace.mark("activated")
             return root
         }

@@ -218,7 +218,12 @@ import VolisleCore
         if attempt == 0, !poweringOff, let busy = QuitGuard.busy { refuseQuit(busy); return }
         guard attempt < 6, NSApp.windows.contains(where: { $0.isSheet && $0.isVisible }) else { NSApp.terminate(nil); return }
         NotificationCenter.default.post(name: .volisleCloseSheetsForQuit, object: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { closeSheetsAndTerminate(attempt: attempt + 1) }
+        // terminate() may enter AppKit's nested termination run loop.
+        // Calling it inside a main-queue block can starve the MainActor
+        // task that must reply to applicationShouldTerminate.
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
+            MainActor.assumeIsolated { closeSheetsAndTerminate(attempt: attempt + 1) }
+        }
     }
     /// Erasing or exporting: say why the app stays open instead of quitting.
     static func refuseQuit(_ busy: String) {

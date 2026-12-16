@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import VolisleCore
+@testable import VolisleCore
 @testable import Volisle
 
 private func fixture() -> DiagnosticReport {
@@ -55,6 +55,38 @@ private func longReport() -> DiagnosticReport {
     #expect(FeedbackSubmission(message: "hi", attach: true, draft: nil) == nil)
     #expect(FeedbackSubmission(message: "   \n", attach: false, draft: nil) == nil)
     #expect(FeedbackSubmission(message: String(repeating:"文",count:4001), attach: false, draft:nil) == nil)
+}
+
+@Test func extensionRecoveryStaysInTheFrozenDiagnosticsAttachment() throws {
+    var report = fixture()
+    var sample = RecoveryDiagnostics.Snapshot()
+    sample.recordQuery(segment: .recent, elapsed: .milliseconds(120), coverage: .complete)
+    sample.recordQuery(segment: .hours, elapsed: .seconds(2), coverage: .timedOut)
+    sample.probe = .launchFailed
+    sample.evidence = .connectionFailure
+    sample.block = .external
+    sample.recordReset(.attempted)
+    sample.recordReset(.pending)
+    report.recovery = sample
+    let drafts = [FeedbackDraft(summaryOf: report), FeedbackDraft(report: report)]
+    sample.recordReset(.replaced)
+    report.recovery = sample
+    #expect(report.text.contains("lastReset=replaced"))
+    for draft in drafts {
+        for part in ["lastProbe=launchFailed", "lastEvidence=connectionFailure", "lastBlock=external",
+                     "lastReset=pending", "resetAttempts=1", "recent=complete@120ms, hours=timedOut@2000ms"] {
+            #expect(draft.text.contains(part))
+        }
+        #expect(!draft.text.contains("lastReset=replaced"))
+        for attach in [true, false] {
+            let submission = try #require(FeedbackSubmission(message: "QA", attach: attach, draft: draft))
+            let body = try #require(submission.request().httpBody)
+            let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
+            var expected = ["id": submission.id, "message": "QA"]
+            if attach { expected["diagnostics"] = draft.text }
+            #expect(fields == expected)
+        }
+    }
 }
 
 @Test func retriesOnlyReuseIdenticalSubmission() throws {

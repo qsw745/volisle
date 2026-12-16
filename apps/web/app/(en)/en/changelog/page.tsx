@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.25 · December 16, 2026</h2><ul>
+<li>On macOS 26, Volisle checks the NTFS extension before switching to read/write mode. If it detects a launch failure or timeout, it leaves the original mount in place.</li>
+<li>Check the extension from NTFS Engine in Settings, even without a drive connected. The check does not change permissions or stop system services.</li>
+<li>After a confirmed extension connection failure, safely eject all external drives and disk images to try manual recovery. Resetting interrupts file system extension requests for this account and requires confirmation. Volisle then mounts a built-in read-only test image and checks that it can read a file. You still need to verify read/write access on your own drive.</li>
+<li>Diagnostics now distinguish past extension launch failures from disk issues.</li>
+</ul>
 <h2>0.9.24 · December 15, 2026</h2><ul>
 <li>Preview the diagnostic summary and write your feedback while logs load. Choose “Summary Only” to send feedback right away without runtime logs.</li>
 <li>Select an external disk and open More → Disk Health to review I/O errors from the past 24 hours. Each partition has its own backup or troubleshooting advice.</li>

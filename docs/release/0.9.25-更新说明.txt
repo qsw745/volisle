@@ -1,0 +1,11 @@
+盘屿 0.9.25 · Volisle 0.9.25
+
+· 在 macOS 26 上，开启 NTFS 读写前会先检查扩展响应。检测到扩展启动失败或响应超时时，本次不会卸载原来的磁盘。
+· 可在设置的“NTFS 引擎”中单独检查扩展。检查不需要连接硬盘，也不会修改权限或停止系统服务。
+· 确认盘屿扩展连接故障后，可在安全推出所有外接盘和磁盘映像后手动尝试恢复。重置会中断当前账户的文件系统扩展请求，需要再次确认。盘屿会用自带的只读测试映像验证扩展能否挂载和读取文件。你的硬盘仍需单独验证读写。
+· 诊断报告会单独标出系统曾经无法启动盘屿扩展的记录，方便区分扩展故障和磁盘问题。
+
+· On macOS 26, Volisle checks the NTFS extension before switching to read/write mode. If it detects a launch failure or timeout, it leaves the original mount in place.
+· Check the extension from NTFS Engine in Settings, even without a drive connected. The check does not change permissions or stop system services.
+· After a confirmed extension connection failure, safely eject all external drives and disk images to try manual recovery. Resetting interrupts file system extension requests for this account and requires confirmation. Volisle then mounts a built-in read-only test image and checks that it can read a file. You still need to verify read/write access on your own drive.
+· Diagnostics now distinguish past extension launch failures from disk issues.

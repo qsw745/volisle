@@ -13,7 +13,7 @@ private actor AutoResolver: VolumeResolver {
     func resolve(_ identity: VolumeIdentity) -> VolumeSnapshot { volume }
     func replace(_ volume: VolumeSnapshot) { self.volume = volume }
 }
-private actor AutoEngine: FileSystemAdapter {
+actor AutoEngine: FileSystemAdapter {
     var available: Bool
     let fail: Bool
     var holdInspection: Bool

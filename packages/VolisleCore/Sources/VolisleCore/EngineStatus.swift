@@ -8,6 +8,96 @@ public final class EngineStatus {
     public private(set) var isChecking = false
     public private(set) var checkedAt: Date?
     private let engine: any FileSystemAdapter
+    public private(set) var launchStage: RecoveryDiagnostics.Segment?
+    private var lastSample: FSKitLaunchProbe.Result?
+    public private(set) var awaitingRecoveryVerification = false
+    public var launchResult: FSKitLaunchProbe.Result? {
+        if awaitingRecoveryVerification, lastSample?.blocksWrite != true { return .serviceFailure }
+        return lastSample
+    }
+
+    /// A raw reply can be useful to the recovery loop, but must not clear
+    /// the write gate, including while the dialog is closed or cancelled.
+    public func requireRecoveryVerification() {
+        awaitingRecoveryVerification = true
+        lastSample = nil
+    }
+
+    public func finishRecoveryVerification() {
+        guard lastSample == .responded else { return }
+        awaitingRecoveryVerification = false
+    }
+
+    func checkedResult(_ result: FSKitLaunchProbe.Result) -> FSKitLaunchProbe.Result {
+        guard awaitingRecoveryVerification, !result.blocksWrite else { return result }
+        // Empty-device checks (including manual scans) cannot complete the
+        // post-reset transaction. Only a verified, detached fixture can.
+        return .serviceFailure
+    }
+    public private(set) var checkingLaunch = false
+    @ObservationIgnored private var launchTask: Task<FSKitLaunchProbe.Result, Never>?
+    @ObservationIgnored private var lastFailure: ContinuousClock.Instant?
+    public var launchProblem: String? { launchResult?.errorDescription }
+    public var supportsLaunchCheck: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 &&
+            Bundle.main.bundleIdentifier == HelperIdentity.application
+    }
+
+    /// An interactive scan can be cancelled. A transport retry after recovery
+    /// must launch a new task, even if another caller was finishing a probe.
+    public func checkLaunch(manual: Bool = false, deep: Bool = false) async -> FSKitLaunchProbe.Result {
+        guard supportsLaunchCheck else { return .inconclusive }
+        let scope: FSKitLaunchEvidence.Scope = deep ? .deep : manual ? .manual : .automatic
+        let result = await sampleLaunch(manual: manual || deep, fresh: deep || awaitingRecoveryVerification) { [weak self] in
+            await FSKitLaunchProbe.measure(scope: scope) { [weak self] stage in
+                Task { @MainActor in
+                    if let self, self.checkingLaunch { self.launchStage = stage }
+                }
+            }
+        }
+        return checkedResult(result)
+    }
+
+    public func probeAfterRecovery() async -> FSKitLaunchProbe.Result {
+        guard supportsLaunchCheck else { return .inconclusive }
+        return await sampleLaunch(manual: true, fresh: true) {
+            await FSKitLaunchProbe.measure(scope: .automatic)
+        }
+    }
+
+    func sampleLaunch(manual: Bool, fresh: Bool = false,
+                      measure: @escaping @Sendable () async -> FSKitLaunchProbe.Result) async -> FSKitLaunchProbe.Result {
+        if let active = launchTask {
+            let result = await active.value
+            if !fresh || Task.isCancelled { return result }
+            // Give the owner a bounded interval to release its completed job.
+            // Never reuse a competing task as evidence for a new generation.
+            for _ in 0..<10 where launchTask != nil {
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { return .inconclusive }
+            }
+            guard launchTask == nil, !Task.isCancelled else { return .inconclusive }
+        }
+        if !manual, let lastFailure, let launchResult, launchResult.blocksWrite,
+           lastFailure.duration(to: .now) < .seconds(15) { return launchResult }
+        guard !Task.isCancelled else { return .inconclusive }
+        checkingLaunch = true
+        let job = Task { await measure() }
+        launchTask = job
+        defer {
+            launchTask = nil
+            launchStage = nil
+            checkingLaunch = false
+        }
+        let value = await withTaskCancellationHandler {
+            await job.value
+        } onCancel: {
+            if manual { job.cancel() }
+        }
+        guard !Task.isCancelled, !job.isCancelled else { return .inconclusive }
+        lastSample = value
+        lastFailure = value.blocksWrite ? .now : nil
+        return value
+    }
 
     public init(engine: any FileSystemAdapter) { self.engine = engine }
 
@@ -26,7 +116,8 @@ public final class EngineStatus {
     @ObservationIgnored private var quietRefresh = false
 
     public var title: String {
-        if isChecking { return String(localized: "正在检查") }
+        if isChecking || checkingLaunch { return String(localized: "正在检查") }
+        if launchProblem != nil { return String(localized: "扩展需要检查") }
         guard checkedAt != nil else { return String(localized: "尚未检查") }
         if !capability.available { return String(localized: "不可用") }
         return capability.finderReadWrite ? String(localized: "具备读写能力") : String(localized: "读写不可用")

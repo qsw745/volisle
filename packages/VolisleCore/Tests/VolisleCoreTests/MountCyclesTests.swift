@@ -151,6 +151,7 @@ private struct Fixed: VolumeResolver {
     var started: [String] = []
     var resolveFails = false
     var actions: [HelperMountCommand.Action] = []
+    var onPrepare: (() -> Void)?
     private var sequence: UInt64 = 0
     func make(_ volume: VolumeSnapshot, id: UUID = UUID(), write: Bool) throws -> HelperMountOperation {
         let disk = try prepare(volume)
@@ -166,7 +167,8 @@ private struct Fixed: VolumeResolver {
         return record
     }
     func prepare(_ volume: VolumeSnapshot) throws -> HelperDiskRequest {
-        try .init(bsdName: volume.bsdName, registryID: volume.identity.mediaRegistryID!, byteCount: 4096)
+        onPrepare?()
+        return try .init(bsdName: volume.bsdName, registryID: volume.identity.mediaRegistryID!, byteCount: 4096)
     }
     func send(_ command: HelperMountCommand) async throws -> HelperMountOperation? {
         actions.append(command.action)
@@ -206,5 +208,114 @@ private struct Fixed: VolumeResolver {
 extension MountCyclesTests {
     static func volumeFor(_ disk: HelperDiskRequest) -> VolumeSnapshot {
         make(disk.bsdName, disk.registryID, "usb-" + disk.bsdName)
+    }
+}
+
+extension MountCyclesTests {
+    enum Change: CaseIterable, Sendable { case disable, cancelCopy, duplicate, duringPrepare, unchanged }
+
+    @Test(arguments: Change.allCases)
+    func automaticWriteRechecksPermissionBeforeCreatingIntent(_ change: Change) async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        let suite = "VolisleTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = AutoMountPreferences(defaults: defaults)
+        try prefs.setAutomaticEnabled(change != .cancelCopy)
+        func disk(_ index: UInt64) -> VolumeSnapshot {
+            .init(identity: .init(volumeUUID: "same", mediaUUID: "same", devicePath: "usb-\(index)", mediaRegistryID: index),
+                  bsdName: "disk\(index)s1", name: "NTFS", fileSystem: "ntfs", deviceName: "USB",
+                  totalBytes: 4096, availableBytes: nil, mountURL: URL(filePath: "/test-only"),
+                  mountState: .readOnly, isExternal: true, isProtected: false)
+        }
+        let volume = disk(71), resolver = Fixed(volume), engine = AutoEngine()
+        var live = [volume], request: UUID? = change == .cancelCopy ? UUID() : nil
+        let control = AutoMountController(preferences: prefs, engine: engine,
+            coordinator: MountCoordinator(engine: engine, resolver: resolver, gate: gate),
+            helperEnable: { current in
+                guard await cycles.startAutomaticWrite(current, resolver: resolver) else { throw AutoMountDeferred() }
+            })
+        control.writeRequest = { _ in request }
+        cycles.automaticWriteAllowed = { [weak control] current in
+            control?.allowsPendingWrite(current, in: live) == true
+        }
+        var checks = 0, preparations = 0
+        cycles.checkExtension = { [weak control] in
+            checks += 1
+            await Task.yield()
+            switch change {
+            case .disable: try? prefs.setAutomaticEnabled(false)
+            case .cancelCopy: request = nil
+            case .duplicate: live.append(disk(81))
+            case .duringPrepare, .unchanged: break
+            }
+            control?.reconcile(live)
+            return .responded
+        }
+        backend.onPrepare = { [weak control] in
+            preparations += 1
+            if change == .duringPrepare {
+                try? prefs.setAutomaticEnabled(false)
+                control?.reconcile(live)
+            }
+        }
+        control.reconcile(live)
+        for _ in 0..<10_000 where !control.activeConnections.isEmpty { await Task.yield() }
+        #expect(checks == 1 && control.activeConnections.isEmpty && control.lastError == nil)
+        if change == .unchanged {
+            #expect(backend.started == [volume.bsdName])
+            return
+        }
+        #expect(preparations == (change == .duringPrepare ? 1 : 0))
+        #expect(backend.started.isEmpty && !backend.actions.contains(.startWrite))
+        #expect(cycles.holdsNothing && !cycles.needsAttention && !gate.hasOtherOperations(excluding: nil))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        // Manual requests still follow their ordinary identity and safety checks.
+        backend.onPrepare = nil
+        cycles.checkExtension = { .responded }
+        #expect(await cycles.startWrite(a, resolver: Fixed(a)))
+        #expect(backend.started == [a.bsdName])
+    }
+
+    @Test(arguments: [FSKitLaunchProbe.Result.timedOut, .launchFailed, .disabled])
+    func launchProblemDoesNotStartOrReserveADisk(_ result: FSKitLaunchProbe.Result) async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        cycles.checkExtension = { result }
+        #expect(await cycles.startWrite(a, resolver: Fixed(a)))
+        #expect(backend.started.isEmpty && !backend.actions.contains(.startWrite))
+        #expect(cycles.holdsNothing && !cycles.needsAttention && !gate.isBusy("usb-a"))
+        #expect(cycles.latestOperation == nil)
+        #expect(!cycles.isWritable(a))
+        #expect(!FileManager.default.fileExists(atPath: directory.path) || (try? FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty) == true)
+        cycles.checkExtension = { .responded }
+        #expect(await cycles.startWrite(a, resolver: Fixed(a)))
+        #expect(cycles.isWritable(a))
+        #expect(backend.started == [a.bsdName])
+        cycles.checkExtension = { result }
+        #expect(await cycles.startWrite(b, resolver: Fixed(b)))
+        #expect(!cycles.isWritable(b) && cycles.isWritable(a))
+        #expect(!gate.isBusy("usb-b"))
+        try await cycles.prepareForEject(a)
+        #expect(!cycles.isWritable(a) && cycles.holdsNothing)
+    }
+
+    @Test func launchCheckNeverBypassesIdentityOrNTFSSafety() async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        cycles.checkExtension = { .responded }
+        #expect(await cycles.startWrite(a, resolver: Fixed(b)))
+        #expect(backend.started.isEmpty && cycles.holdsNothing)
+        backend.refuse[a.bsdName] = .ntfsDirty
+        cycles.checkExtension = { .inconclusive }
+        #expect(await cycles.startWrite(a, resolver: Fixed(a)))
+        #expect(cycles.lastRefusal?.failure == .ntfsDirty && !cycles.isWritable(a))
     }
 }

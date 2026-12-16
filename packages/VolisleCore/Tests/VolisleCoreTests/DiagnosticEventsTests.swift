@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import VolisleCore
 
-/// The run log in a diagnostic report: Volisle's own lines only, and nothing
-/// that names the user's disks, files or folders.
+/// The run log contains no names of the user's disks, files or folders.
 struct DiagnosticEventsTests {
     @Test func identifyingDetailsAreRemovedAndTheStoryStays() {
         let cases: [(String, String)] = [
@@ -111,6 +110,161 @@ func bitLockerMountDiagnosticsRedaction() {
 }
 
 extension DiagnosticEventsTests {
+    private var launchError: String {
+        "Failed to create extensionProcess for extension 'top.qisw.volisle.filesystem' error: " +
+        #"Error Domain=com.apple.extensionKit.errorDomain Code=2 "(null)" UserInfo={NSUnderlyingError=0xabcd {Error Domain=NSCocoaErrorDomain Code=4099 "pid 800 ~/CANARY"}}"#
+    }
+
+    private func agentLog(_ message: String, process: String = "/usr/libexec/fskit_agent",
+                          subsystem: String = "com.apple.extensionkit", type: String = "Error") throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "timestamp": "2026-12-15 18:23:29.884000+0800", "messageType": type,
+            "processImagePath": process, "subsystem": subsystem, "eventMessage": message
+        ])
+    }
+
+    private var daemonMessage: String {
+        "-[fskitdXPCServer applyResource:usingIdentity:instanceID:initiatorAuditToken:authorizingAuditToken:usingBlock:]: " +
+        "checkIn to extension <private> reported error Error Domain=NSCocoaErrorDomain Code=4099 UserInfo={NSDebugDescription=<private>}"
+    }
+
+    private func daemonLog(_ changes: [String: Any] = [:]) throws -> Data {
+        var row: [String: Any] = [
+            "timestamp": "2026-12-15 18:23:29.884000+0800", "eventType": "logEvent", "messageType": "Error",
+            "processImagePath": "/usr/libexec/fskitd", "userID": 0, "processID": 201, "threadID": 79272,
+            "subsystem": "com.apple.FSKit", "eventMessage": daemonMessage
+        ]
+        row.merge(changes) { _, new in new }
+        return try JSONSerialization.data(withJSONObject: row)
+    }
+
+    @Test func macOS263RecordsCheckInFailureAtDefaultLevel() throws {
+        let data = try daemonLog(["messageType": "Default"])
+        let line = try #require(DiagnosticEvents.parse(data).first)
+        #expect(line.source == "fskitd" && line.level == "notice")
+        #expect(line.message == "FSKit checkIn=failed NSCocoaErrorDomain=4099")
+        #expect(DiagnosticEvents.predicate.contains(#"subsystem == "com.apple.FSKit" AND (messageType == default"#))
+    }
+
+    @Test func daemonCheckInRequiresSystemIdentityAndDirectConnectionError() throws {
+        let wrongIdentity: [[String: Any]] = [
+            ["processImagePath": "/tmp/fskitd"], ["subsystem": "com.apple.extensionkit"], ["messageType": "Debug"],
+            ["userID": 501], ["userID": NSNull()], ["userID": false], ["processID": 0], ["processID": 1],
+            ["processID": -1], ["processID": NSNull()], ["processID": "201"], ["processID": Int64.max]
+        ]
+        for change in wrongIdentity {
+            let data = try daemonLog(change)
+            #expect(DiagnosticEvents.parse(data).isEmpty)
+        }
+        for (before, after) in [
+            ("checkIn to extension", "checkOut of extension"), ("checkIn", "unrelated checkIn"),
+            ("extension <private> reported", "extension reported"), ("reported error", "reported success"),
+            ("NSCocoaErrorDomain", "OtherDomain"), ("Code=4099", "Code=40990"),
+            ("Code=4099", "Code=4099x"), ("Code=4099", "Code=1 NSUnderlyingError={Error Domain=NSCocoaErrorDomain Code=4099}")
+        ] {
+            let data = try daemonLog(["eventMessage": daemonMessage.replacingOccurrences(of: before, with: after)])
+            #expect(DiagnosticEvents.parse(data).isEmpty)
+        }
+    }
+
+    @Test func daemonCheckInIsRedactedAndNeverAttributesARecoveryOrAMountFailure() throws {
+        let data = try daemonLog()
+        let fault = try daemonLog(["messageType": "Fault",
+            "eventMessage": daemonMessage.replacingOccurrences(of: "<private>", with: "CANARY.other.extension")])
+        let lines = DiagnosticEvents.parse(data + Data([10]) + data + Data([10]) + fault)
+        let event = try #require(lines.first)
+        #expect(lines.map(\.source) == ["fskitd", "fskitd"])
+        #expect(lines.map(\.level) == ["error", "fault"] && event.repeats == 2)
+        #expect(lines.allSatisfy { $0.message == "FSKit checkIn=failed NSCocoaErrorDomain=4099" })
+        let start = event.time.addingTimeInterval(-1), end = event.time.addingTimeInterval(1)
+        #expect(DiagnosticEvents.parse(data, models: [], interval: end...Date.distantFuture).lines.isEmpty)
+        let stream = data + Data("\n{\"finished\":1,\"count\":1}".utf8)
+        let agent = FSKitLaunchEvidence.Agent(pid: 736, uid: 501, started: start, path: "/usr/libexec/fskit_agent")
+        let batch = try #require(FSKitLaunchEvidence.parse(stream, agent: agent, since: start, through: end, probe: start...end))
+        #expect(!batch.assertion && batch.history.failure == nil && batch.history.activation == nil)
+
+        var report = DiagnosticReport(volumes: [], diskServiceRunning: true,
+            engine: .init(available: true, finderReadWrite: true, reason: ""), mac: nil)
+        let noise = (1...DiagnosticEvents.limit).map { i in
+            DiagnosticEvents.Line(time: event.time.addingTimeInterval(Double(i)), source: "app", level: "notice", message: "noise \(i)")
+        }
+        report.events = DiagnosticEvents.retained(lines + noise)
+        #expect(report.events?.first == lines.last && report.events?.count == DiagnosticEvents.limit)
+        #expect(report.writeClues?.contains("无法确认涉及的是盘屿扩展") == true)
+        #expect(report.writeClues?.contains("无法启动盘屿") == false)
+        #expect(report.mountTimeoutEvidence == nil && report.lastWriteInvocation == .unconfirmed)
+        let json = try #require(String(data: try report.jsonData(), encoding: .utf8))
+        for output in [json, report.text] {
+            #expect(output.contains("NSCocoaErrorDomain=4099"))
+            #expect(!output.contains("CANARY") && !output.contains("NSDebugDescription") && !output.contains("applyResource"))
+        }
+        let launch = try agentLog(launchError)
+        report.events = DiagnosticEvents.parse(data + Data([10]) + launch)
+        #expect(report.writeClues?.contains("无法启动盘屿") == true)
+        #expect(report.writeClues?.contains("无法确认涉及的是盘屿扩展") == true)
+    }
+
+    @Test func onlyTheWebsiteExtensionLaunchErrorCanSupplyAnAgentSignal() throws {
+        let raw = launchError
+        for line in try [
+            agentLog(raw, process: "/tmp/fskit_agent"), agentLog(raw, subsystem: "com.apple.FSKit"),
+            agentLog(raw, type: "Default"), agentLog("unrelated " + raw), agentLog("Code=4099"),
+            agentLog(raw.replacingOccurrences(of: ".filesystem'", with: ".filesystem.beta'")),
+            agentLog(raw.replacingOccurrences(of: ".filesystem'", with: ".mas.filesystem'")),
+            agentLog(raw.replacingOccurrences(of: "top.qisw.volisle.filesystem", with: "<private>"))
+        ] {
+            #expect(DiagnosticEvents.parse(line).isEmpty)
+        }
+        let data = try agentLog(raw)
+        let lines = DiagnosticEvents.parse(data + Data([10]) + data)
+        let event = try #require(lines.first)
+        #expect(lines.count == 1 && event.repeats == 2)
+        #expect(event.source == "fskit_agent" && event.level == "error")
+        #expect(event.message == "FSKit launch=failed ExtensionKit=2 NSCocoaErrorDomain=4099")
+        let start = event.time.addingTimeInterval(0.01)
+        #expect(DiagnosticEvents.parse(data, models: [], interval: start...Date.distantFuture).lines.isEmpty)
+    }
+
+    @Test func launchErrorWithoutTheExactUnderlyingCodeStaysGeneric() throws {
+        for (match, replacement) in [("Code=2 ", "Code=20 "), ("Code=4099 ", "Code=40990 "),
+                                     ("NSCocoaErrorDomain", "OtherDomain"), ("NSUnderlyingError", "description")] {
+            let data = try agentLog(launchError.replacingOccurrences(of: match, with: replacement))
+            #expect(DiagnosticEvents.parse(data).first?.message == "FSKit launch=failed")
+        }
+    }
+
+    @Test func agentHistorySurvivesNoiseButCannotExplainATimeoutOrIdentifyADisk() throws {
+        let data = try agentLog(launchError)
+        let launch = try #require(DiagnosticEvents.parse(data).first)
+        let noise = (1...DiagnosticEvents.limit).map { i in
+            DiagnosticEvents.Line(time: launch.time.addingTimeInterval(Double(i)),
+                                  source: "app", level: "notice", message: "noise \(i)")
+        }
+        let retained = DiagnosticEvents.retained([launch] + noise)
+        #expect(retained.count == DiagnosticEvents.limit && retained.first == launch)
+        var report = DiagnosticReport(volumes: [], diskServiceRunning: true,
+            engine: .init(available: true, finderReadWrite: true, reason: ""), mac: nil)
+        report.events = retained
+        #expect(report.writeClues?.contains("系统曾无法启动盘屿的文件系统扩展（ExtensionKit 2，连接错误 4099）。") == true)
+        #expect(report.mountTimeoutEvidence == nil && report.lastWriteInvocation == .unconfirmed)
+        let json = try #require(String(data: try report.jsonData(), encoding: .utf8))
+        for output in [json, report.text] {
+            #expect(output.contains("NSCocoaErrorDomain=4099"))
+            #expect(!output.contains("CANARY") && !output.contains("pid 800") && !output.contains("top.qisw"))
+        }
+        let begin = DiagnosticEvents.Line(time: launch.time.addingTimeInterval(-1), source: "helper",
+                                          level: "notice", message: "NTFS mount: begin")
+        let end = DiagnosticEvents.Line(time: launch.time.addingTimeInterval(47), source: "helper",
+                                        level: "error", message: "NTFS mount: timeout elapsedMs=48000")
+        report.events = [begin, end]
+        let timeout = try #require(report.mountTimeoutEvidence)
+        report.events = [begin, launch, end]
+        #expect(report.mountTimeoutEvidence == timeout)
+        #expect(report.writeClues?.contains("4099") == true)
+        report.events = nil
+        #expect(report.writeClues == nil && !report.text.contains("4099"))
+    }
+
     @Test func combinedScanKeepsDiskModelsOutOfTheLog() throws {
         let data = Data(#"""
         {"timestamp":"2026-10-06 19:33:21.100000+0800","senderImagePath":"/x/IOSCSIBlockCommandsDevice","processImagePath":"/x/kernel","eventMessage":"[SecretModel] I/O error! Sense Data 0x03, 0x11"}

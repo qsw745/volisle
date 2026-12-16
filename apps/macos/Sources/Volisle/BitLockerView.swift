@@ -25,6 +25,8 @@ extension BitLockerAccess {
 struct BitLockerDetail: View {
     let volume: VolumeSnapshot
     let bitLocker: BitLockerController
+    let prepareWrite: @MainActor () async throws -> Void
+    @State private var preparing = false
     let eject: () -> Void
     @State private var useRecoveryKey = false
     @State private var secret = ""
@@ -33,7 +35,7 @@ struct BitLockerDetail: View {
     private var mountURL: URL? { bitLocker.mountURL(for: volume) }
     private var access: BitLockerAccess { bitLocker.access(for: volume) }
     private var recovery: Bool { access == .recoveryOnly || useRecoveryKey }
-    private var working: Bool { bitLocker.isWorking(volume) }
+    private var working: Bool { preparing || bitLocker.isWorking(volume) }
     private var writable: Bool { bitLocker.isWritable(volume) }
     private var state: String {
         mountURL == nil ? access.unmountedLabel : writable ? String(localized: "BitLocker · 可读写") : String(localized: "BitLocker · 只读")
@@ -193,8 +195,12 @@ struct BitLockerDetail: View {
         guard !working, clear || !secret.isEmpty else { return }
         let value = clear ? "" : secret, useRecovery = !clear && recovery
         error = nil
+        preparing = true
         Task {
+            defer { preparing = false }
             do {
+                if !clear { try await prepareWrite() }
+                try Task.checkCancellation()
                 let result = try await bitLocker.unlock(volume, recoveryKey: useRecovery, secret: value, writable: !clear)
                 secret = ""
                 NSWorkspace.shared.open(result.url)

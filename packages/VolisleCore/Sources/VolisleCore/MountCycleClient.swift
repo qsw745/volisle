@@ -110,6 +110,7 @@ public extension MountCycleClientBackend {
     /// judged; what was paused for the end may continue.
     public var didKeepWriteSession: (@MainActor (UUID?) -> Void)?
     /// Each operation that reached its end, for the diagnostics history.
+    var checkExtension: (@MainActor () async -> FSKitLaunchProbe.Result)?
     public var operationFinished: (@MainActor (HelperMountOperation) -> Void)?
     private var initialized = false
     /// The write session whose rollback notice has been shown.
@@ -188,6 +189,10 @@ public extension MountCycleClientBackend {
     public func startWrite(_ volume: VolumeSnapshot, resolver: any VolumeResolver) async -> Bool {
         await start(volume, resolver: resolver, write: true)
     }
+    func startAutomaticWrite(_ volume: VolumeSnapshot, resolver: any VolumeResolver,
+                             allowed: @escaping @MainActor (VolumeSnapshot) -> Bool) async -> Bool {
+        await start(volume, resolver: resolver, write: true, automaticWriteAllowed: allowed)
+    }
     /// Normal unmount/flush must finish before DiskActions may eject a device.
     /// Keep the barrier on any unverified result; never force a busy volume.
     public func prepareForEject(_ volume: VolumeSnapshot) async throws {
@@ -199,7 +204,8 @@ public extension MountCycleClientBackend {
         guard !blocksActions, !isBusy else { throw HelperDiskFailure.busy }
     }
     @discardableResult
-    private func start(_ volume: VolumeSnapshot, resolver: any VolumeResolver, write: Bool) async -> Bool {
+    private func start(_ volume: VolumeSnapshot, resolver: any VolumeResolver, write: Bool,
+                       automaticWriteAllowed: (@MainActor (VolumeSnapshot) -> Bool)? = nil) async -> Bool {
         guard initialized, !isBusy, !blocksActions else {
             cycleLog.notice("启动被推迟：initialized=\(self.initialized) busy=\(self.isBusy) blocked=\(self.blocksActions)")
             return false
@@ -209,14 +215,32 @@ public extension MountCycleClientBackend {
         defer { isBusy = false; settleBarrier() }
         do {
             guard !gate.hasOtherOperations(on: volume.deviceGroup, excluding: barrier) else { throw VolumeError.busy }
+            // Acquire the usual barrier before awaiting the check. Resolve
+            // the connection afresh afterwards. No intent or helper request
+            // may be created for an unresponsive extension.
+            if write, let checkExtension {
+                try Task.checkCancellation()
+                let result = await checkExtension()
+                try Task.checkCancellation()
+                cycleLog.notice("FSKit preflight=\(result.rawValue, privacy: .public)")
+                if result.blocksWrite {
+                    unblock()
+                    return true  // reported by EngineStatus, never a busy retry
+                }
+            }
             let current = try await resolver.resolve(volume.identity)
             try validate(current, expected: volume)
+            if let automaticWriteAllowed, !automaticWriteAllowed(current) { unblock(); return false }
             let disk = try await backend.prepare(current)
             guard disk.bsdName == current.bsdName, disk.registryID == current.identity.mediaRegistryID else {
                 throw VolumeError.identityChanged
             }
-            try validate(try await resolver.resolve(volume.identity), expected: volume)
+            let confirmed = try await resolver.resolve(volume.identity)
+            try validate(confirmed, expected: volume)
             try Task.checkCancellation()
+            // No suspension between the last authorization and saving intent.
+            // A submitted operation still follows the normal recovery protocol.
+            if let automaticWriteAllowed, !automaticWriteAllowed(confirmed) { unblock(); return false }
             let pending = MountCycleIntent(id: UUID(), disk: disk, purpose: write ? .readWrite : nil)
             try store.save(pending)
             intent = pending

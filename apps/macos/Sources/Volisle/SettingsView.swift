@@ -24,6 +24,7 @@ struct SettingsView: View {
     @State private var loginEnabled = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @State private var showEngine = false
+    @State private var checkingExtension = false
     @State private var confirmingRemoval = false
     @State private var page: Page? = .general
 
@@ -205,11 +206,25 @@ struct SettingsView: View {
         Section {
             DisclosureGroup(isExpanded: $showEngine) {
                 HStack(spacing: 12) {
-                    Text(engineStatus.capability.reason).settingsNote()
+                    Text(engineStatus.launchProblem ?? engineStatus.capability.reason).settingsNote()
                     Spacer(minLength: 0)
-                    Button("重新检查") { Task { await engineStatus.refresh() } }
-                        .fixedSize()
-                        .disabled(engineStatus.isChecking)
+                    Button("重新检查") {
+                        Task {
+                            await engineStatus.refresh()
+                            if engineStatus.launchProblem != nil, engineStatus.capability.available {
+                                _ = await engineStatus.checkLaunch(manual: true)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(engineStatus.isChecking || engineStatus.checkingLaunch || mountCycle.isBusy || updates.maintenance.blocking)
+                }
+                if engineStatus.supportsLaunchCheck {
+                    Button("检查扩展…") { checkingExtension = true }
+                        .disabled(mountCycle.isBusy || updates.maintenance.blocking)
+                        .sheet(isPresented: $checkingExtension) {
+                            ExtensionCheckView(engine: engineStatus)
+                        }
                 }
                 if let operation = mountCycle.latestOperation, operation.isWrite {
                     let invocation = MountInvocation(writable: operation.phase == .writeMounted && operation.failure == nil,

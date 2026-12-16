@@ -82,3 +82,14 @@ struct DiskReadinessTests {
         }
     }
 }
+
+extension DiskReadinessTests {
+    @Test func extensionSessionIsIndependentOfRegistrationAndExistingMounts() {
+        let value = inputs { $0.extensionProblem = "probe timeout" }
+        let row = item("extension", value)
+        #expect(row?.detail == "probe timeout" && row?.status == .problem && row?.action == nil)
+        #expect(DiskReadiness.items(value).last?.status != .ok)
+        #expect(item("extension", inputs { $0.extensionAvailable = false; $0.extensionProblem = "old" })?.action == .fileSystemExtensions)
+        #expect(item("extension", inputs { $0.writable = true; $0.extensionProblem = "old" })?.status == .ok)
+    }
+}

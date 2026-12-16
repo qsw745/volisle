@@ -115,6 +115,12 @@ public struct ReadOnlyFSKitEngine: FileSystemAdapter {
     }
 
     /// `missing` is true when no installed module carries our identifier.
+    /// Passive revalidation before a user-confirmed recovery. Do not attempt
+    /// registration or change the extension switch.
+    public func installedCapability() async -> EngineCapability {
+        await fetchCapability().capability
+    }
+
     private func fetchCapability() async -> (capability: EngineCapability, missing: Bool) {
         let identifier = self.identifier, expected = self.expectedExtension, dailyWrites = self.dailyWrites
         return await withCheckedContinuation { continuation in

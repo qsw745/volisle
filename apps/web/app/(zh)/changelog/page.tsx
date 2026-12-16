@@ -3,6 +3,12 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.25 · 2026 年 12 月 16 日</h2><ul>
+<li>在 macOS 26 上，开启 NTFS 读写前会先检查扩展响应。检测到扩展启动失败或响应超时时，本次不会卸载原来的磁盘。</li>
+<li>可在设置的“NTFS 引擎”中单独检查扩展。检查不需要连接硬盘，也不会修改权限或停止系统服务。</li>
+<li>确认盘屿扩展连接故障后，可在安全推出所有外接盘和磁盘映像后手动尝试恢复。重置会中断当前账户的文件系统扩展请求，需要再次确认。盘屿会用自带的只读测试映像验证扩展能否挂载和读取文件。你的硬盘仍需单独验证读写。</li>
+<li>诊断报告会单独标出系统曾经无法启动盘屿扩展的记录，方便区分扩展故障和磁盘问题。</li>
+</ul>
 <h2>0.9.24 · 2026 年 12 月 15 日</h2><ul>
 <li>打开反馈窗口即可先看诊断摘要、填写问题。加载日志时可选“仅附摘要”，无需等待，也不会附带运行日志。</li>
 <li>选中外接磁盘，打开“更多 → 磁盘健康”，查看近 24 小时的读写错误，以及各分区的备份和排查建议。</li>
