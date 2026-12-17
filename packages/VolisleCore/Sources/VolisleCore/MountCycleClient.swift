@@ -66,6 +66,10 @@ public extension MountCycleClientBackend {
     /// The latest finished operation that was refused (e.g. the disk needs a
     /// check), also read back after a relaunch; cleared by a later clean finish.
     public private(set) var lastRefusal: HelperMountOperation?
+    func blocksForRecovery(_ device: String) -> Bool {
+        guard needsAttention, let barrier else { return false }
+        return gate.covers(barrier, device: device)
+    }
     public var blocksActions: Bool { barrier != nil }
     /// The only thing held is an idle read-write session, which the erase
     /// sheet ends itself (via `prepareForEject`) before touching the disk.
@@ -242,6 +246,9 @@ public extension MountCycleClientBackend {
             // No suspension between the last authorization and saving intent.
             // A submitted operation still follows the normal recovery protocol.
             if let automaticWriteAllowed, !automaticWriteAllowed(confirmed) { unblock(); return false }
+            guard !gate.hasOtherOperations(on: confirmed.deviceGroup, excluding: barrier) else {
+                throw VolumeError.busy
+            }
             let pending = MountCycleIntent(id: UUID(), disk: disk, purpose: write ? .readWrite : nil)
             try store.save(pending)
             intent = pending
@@ -397,7 +404,7 @@ public extension MountCycleClientBackend {
             try record.validate()
             // A write intent cannot be satisfied by a read-only operation.
             guard (intent.purpose == .readWrite) == record.isWrite else { throw HelperServiceError.invalidReply }
-            if record.isWrite, record.failure == .mountTimedOut,
+            if record.isWrite, record.failure == .mountTimedOut, record.bootSession == MountCycles.currentBoot,
                operation?.id != record.id || operation?.failure != .mountTimedOut { mountTimedOut?() }
             operation = record
             switch record.phase {
@@ -425,7 +432,11 @@ public extension MountCycleClientBackend {
                 return
             case .needsRecovery:
                 needsAttention = true
-                lastError = String(localized: "磁盘意外断开或后台操作被中断，正在自动核验；如果一直停在这里，请点“重新核验”。")
+                if let failure = record.recoveryFailure {
+                    lastError = String(localized: "\(failure.localizedDescription) 已暂停读写，请点“重新核验”。")
+                } else {
+                    lastError = String(localized: "上次磁盘操作中断，已暂停读写。请点“重新核验”。")
+                }
                 return
             case .writeMounted:
                 let root = try await backend.verifyWritable(record)
@@ -464,6 +475,10 @@ public extension MountCycleClientBackend {
     /// Also when the disk list changes: a disk not listed at the last settling is narrowed to now.
     func settleBarrier() {
         guard let barrier, !isBusy else { return }
+        if let operation, operation.phase == .needsRecovery, operation.bootSession != MountCycles.currentBoot {
+            gate.change(barrier, to: .all)
+            return
+        }
         if let disk, let device = deviceKey(disk) { gate.change(barrier, to: .device(device)) }
         else { gate.change(barrier, to: .all) }
     }

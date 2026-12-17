@@ -262,7 +262,8 @@
 "检查完成，磁盘已恢复只读。" = "Check complete. The disk is back to read-only.";
 "后台操作已结束，磁盘保持未挂载。" = "The background operation finished. The disk stays unmounted.";
 "原设备已断开，后台操作已结束。" = "The device was disconnected. The background operation has ended.";
-"磁盘意外断开或后台操作被中断，正在自动核验；如果一直停在这里，请点“重新核验”。" = "The disk disconnected unexpectedly or a background operation was interrupted. Checking automatically—if this doesn’t go away, click “Check Again”.";
+"%@ 已暂停读写，请点“重新核验”。" = "%@ Write access is paused. Click “Check Again”.";
+"上次磁盘操作中断，已暂停读写。请点“重新核验”。" = "The previous disk operation was interrupted. Write access is paused. Click “Check Again”.";
 "读写已启用，使用完毕后请安全推出。" = "Write access is on. Eject the disk safely when you’re done.";
 "%@ 尚未确认挂载操作已结束并恢复安全状态，已暂停此设备的后续操作。请检查磁盘状态。" = "%@ Volisle couldn’t confirm the mount operation finished and returned to a safe state, so further operations on this device are paused. Check the disk status.";
 "当前系统未提供此原生挂载接口" = "This version of macOS doesn’t provide the native mount interface";

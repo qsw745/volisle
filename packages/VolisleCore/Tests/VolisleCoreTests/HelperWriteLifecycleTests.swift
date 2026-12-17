@@ -78,7 +78,48 @@ struct HelperWriteLifecycleTests {
         #expect(await backend.restoredID == id)
         #expect(await backend.restoredLocation?.path == "/Volumes/测试卷")
     }
-    @Test(arguments: [HelperDiskFailure.extensionUnavailable, .mountTimedOut, .ntfsDirty])
+    @Test func interruptedMountSurvivesAnotherCrashDuringRecovery() async throws {
+        let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
+        let backend = WriteDisk(journal: journal)
+        let target = try disk()
+        var op = HelperMountOperation(id: UUID(), disk: target, ownerUID: 501, bootSession: "boot",
+            phase: .mountingWrite, restoreRequired: true, report: await backend.inspect(target), purpose: .readWrite)
+        for phase in [HelperMountPhase.mountingWrite, .restoring] {
+            op.phase = phase
+            try journal.write(op)
+            let daemon = try HelperMountCycleService(journal: journal, backend: backend, bootSession: "boot")
+            op = try await daemon.status(id: op.id, uid: 501)
+            #expect(op.phase == .needsRecovery && op.failure == .unavailable)
+            #expect(op.interruptedAt == .mountingWrite && op.failedAt == .mountingWrite)
+            #expect(op.requiresCautiousMountRecovery)
+            #expect(OperationHistory.recentMountRisk(history: [.init(op)]))
+        }
+        op.interruptedAt = nil; op.failedAt = nil; op.recoveryFailure = .changedMedia
+        try journal.write(op)
+        let legacy = try #require(try journal.read())
+        #expect(legacy.requiresCautiousMountRecovery)
+        await backend.disconnect()
+        let next = try HelperMountCycleService(journal: journal, backend: backend, bootSession: "next")
+        _ = try await next.recover(id: op.id, uid: 501)
+        let finished = try await wait(next, id: op.id)
+        #expect(finished.phase == .finished && finished.failure == .unavailable && finished.recoveryFailure == nil)
+        #expect(await backend.restoreWriteCount == 0)
+        try await next.quiesce()
+    }
+
+    @Test func interruptedOrdinaryRestoreDoesNotInventMountFailure() async throws {
+        let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
+        let backend = WriteDisk(journal: journal)
+        let op = HelperMountOperation(id: UUID(), disk: try disk(), ownerUID: 501, bootSession: "boot",
+            phase: .restoring, restoreRequired: true, purpose: .readWrite)
+        try journal.write(op)
+        let service = try HelperMountCycleService(journal: journal, backend: backend, bootSession: "boot")
+        let restored = try await service.status(id: op.id, uid: 501)
+        #expect(restored.failure == nil && restored.interruptedAt == nil && !restored.requiresCautiousMountRecovery)
+    }
+
+    @Test(arguments: [HelperDiskFailure.extensionUnavailable, .mountTimedOut, .ntfsDirty, .windowsHibernated,
+                      .mountFailed, .writeNotEnabled, .unavailable])
     func refusedMountRestoresAndPreservesCause(_ reason: HelperDiskFailure) async throws {
         let journal = try journal(); defer { try? FileManager.default.removeItem(at: journal.directory) }
         let backend = WriteDisk(journal: journal, failAfterMount: true, mountFailure: reason)
@@ -87,6 +128,8 @@ struct HelperWriteLifecycleTests {
         _ = try await service.startWrite(id: id, disk: disk(), uid: 501)
         let result = try await wait(service, id: id)
         #expect(result.phase == .finished && result.failure == reason)
+        #expect(result.interruptedAt == nil)
+        #expect(result.requiresCautiousMountRecovery == (reason == .mountTimedOut))
         #expect(result.failedAt == .mountingWrite && result.recoveryFailure == nil)
         #expect(try journal.read() == result)
         #expect(await backend.state == .readOnly)

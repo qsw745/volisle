@@ -244,6 +244,18 @@ import Testing
         #expect(client.lastError?.contains("重启 Mac") == true)
         #expect(store.value != nil && !client.isWritable(target))
     }
+    @Test func previousBootTimeoutDoesNotTripCurrentEngine() async {
+        let backend = ClientBackend()
+        backend.boot = "previous"
+        backend.failure = .mountTimedOut
+        let client = MountCycleClient(backend: backend, store: ClientStore(), gate: DeviceOperationGate())
+        var timeouts = 0
+        client.mountTimedOut = { timeouts += 1 }
+        await client.refresh()
+        let target = volume()
+        await client.startWrite(target, resolver: ClientResolver(value: target))
+        #expect(backend.verified && timeouts == 0)
+    }
     @Test func followsSlowRestorationUntilTypedTimeoutIsVerified() async {
         let backend = ClientBackend(), store = ClientStore()
         backend.failure = .mountTimedOut
@@ -521,6 +533,7 @@ private struct ClientResolver: VolumeResolver {
     func resolve(_ identity: VolumeIdentity) -> VolumeSnapshot { value }
 }
 @MainActor private final class ClientBackend: MountCycleClientBackend {
+    var boot = MountCycles.currentBoot ?? "test-boot"
     var physicalMediaPresent = false
     func mediaPresent(_ record: HelperMountOperation) -> Bool { physicalMediaPresent }
     var health: WriteSessionHealth = .writing
@@ -576,7 +589,7 @@ private struct ClientResolver: VolumeResolver {
             if permissionDenied { throw HelperDiskFailure.permissionDenied }
         }
         let disk = try HelperDiskRequest(bsdName: "disk7s1", registryID: 123, byteCount: 4096)
-        var record = HelperMountOperation(id: wrongID ? UUID() : command.id!, disk: disk, ownerUID: 501, bootSession: "test-boot",
+        var record = HelperMountOperation(id: wrongID ? UUID() : command.id!, disk: disk, ownerUID: 501, bootSession: boot,
             phase: command.action == .recover && !recoverRefusedBusy ? .finished : phase, restoreRequired: true,
             report: .init(version: 1, bsdName: disk.bsdName, registryID: disk.registryID, byteCount: 4096,
                 bootSHA256: String(repeating: "a", count: 64), effectiveUID: 0,

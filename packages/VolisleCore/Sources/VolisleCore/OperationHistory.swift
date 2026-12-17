@@ -9,6 +9,7 @@ public enum OperationHistory {
         public let phase: String
         public let failure: String?
         public let failedAt: String?
+        public let interruptedAt: String?
         public let recoveryFailure: String?
         /// Only to record each operation once; never exported.
         let id: UUID
@@ -18,9 +19,17 @@ public enum OperationHistory {
             phase = operation.phase.rawValue
             failure = operation.failure?.rawValue
             failedAt = operation.failedAt?.rawValue
+            interruptedAt = operation.interruptedAt?.rawValue
             recoveryFailure = operation.recoveryFailure?.rawValue
             id = operation.id
         }
+    }
+    public static func recentMountRisk(history: [Entry] = entries(), now: Date = Date()) -> Bool {
+        // The most recent write can predate the 24-hour log window (e.g. an
+        // upgrade after a weekend). It only selects a wider query, never a reset.
+        guard let last = history.first(where: { $0.purpose == "readWrite" && $0.time <= now }) else { return false }
+        return last.failure == "mountTimedOut" || last.interruptedAt == "mountingWrite" ||
+            (last.failure == "unavailable" && last.failedAt == nil && last.interruptedAt == nil)
     }
     public static let limit = 20
     static let key = "VolisleOperationHistory"

@@ -65,6 +65,8 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
     public private(set) var activeConnections: Set<UUID> = []
     /// A pending user copy may request one write attempt without changing preferences.
     public var writeRequest: @MainActor (VolumeSnapshot) -> UUID? = { _ in nil }
+    /// Also applies to copy-triggered writes and unmounted volumes.
+    public var mountInterruptionGuard: @MainActor (VolumeSnapshot) -> Bool = { _ in false }
     /// Restarting the app on a still-connected, restored volume should not
     /// immediately unmount it again. A new copy request still gets its own try.
     public var recentTimeout: @MainActor (VolumeSnapshot) -> Bool = { _ in false }
@@ -267,7 +269,7 @@ public struct AutoMountReported: Error, Sendable { public init() {} }
     }
     private func eligible(_ volume: VolumeSnapshot, in volumes: [VolumeSnapshot]) -> Bool {
         let copying = writeRequest(volume) != nil
-        guard volume.isNTFS, volume.isExternal, !volume.isProtected,
+        guard !mountInterruptionGuard(volume), volume.isNTFS, volume.isExternal, !volume.isProtected,
               volume.mountState == .readOnly || volume.mountState == .unmounted,
               preferences.isEnabled(volume.identity) || copying else { return false }
         if copying {

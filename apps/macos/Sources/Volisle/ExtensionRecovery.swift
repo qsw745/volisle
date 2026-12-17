@@ -130,16 +130,9 @@ import VolisleCore
 
     /// Checking the mount table alone misses in-flight mount(8) calls.
     private static func processActivity() -> Result<Activity, Blocker> {
-        var query = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-        let stride = MemoryLayout<kinfo_proc>.stride
-        var bytes = 0
-        guard sysctl(&query, 4, nil, &bytes, nil, 0) == 0, bytes > 0 else { return .failure(.unknown) }
-        var rows = [kinfo_proc](repeating: kinfo_proc(), count: bytes / stride + 32)
-        bytes = rows.count * stride
-        let status = rows.withUnsafeMutableBytes { sysctl(&query, 4, $0.baseAddress, &bytes, nil, 0) }
-        guard status == 0, bytes > 0, bytes % stride == 0, bytes <= rows.count * stride else { return .failure(.unknown) }
+        guard let rows = try? MountActivity.processes() else { return .failure(.unknown) }
         var activity = Activity()
-        for row in rows.prefix(bytes / stride) {
+        for row in rows {
             let process = row.kp_proc
             let name = withUnsafeBytes(of: process.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
             if ["mount", "umount", "diskutil", "hdiutil"].contains(name) || name.hasPrefix("mount_") {
@@ -176,7 +169,7 @@ import VolisleCore
     // Sparkle removes the previous bundle after swapping it. Security
     // cannot construct a file-backed SecCode for the remaining probe in
     // that case. Only accept kernel-validated CodeDirectories from the
-    // signed builds 110, 111 and 112, in either architecture. Never use this
+    // signed builds 110, 111, 112 and 113, in either architecture. Never use this
     // exception to establish the newly installed extension's identity.
     static func knownPreviousProbe(status: UInt32, digest: Data) -> Bool {
         let validRuntime: UInt32 = 0x00010001  // CS_VALID | CS_RUNTIME
@@ -187,7 +180,9 @@ import VolisleCore
              "cbf5fb9c11c4c868e9fc580f702557c6d97e3352",
              "79fee41a0b5993f27685246c3d442eee207d3633",
              "f24a2e400217f4dfd3bbfc31d8a7267fa1fd36f1",
-             "cd917f74887340e37ce7b22ea000ea3b68a432a8": return true
+             "cd917f74887340e37ce7b22ea000ea3b68a432a8",
+             "9b4096d826be50c6bb8ce18421a69ed04f9f45e0",
+             "2fef8558cbe57015798c6bacc08aefb31a83b605": return true
         default: return false
         }
     }

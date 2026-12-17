@@ -13,6 +13,8 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
     /// Oldest first; the first keeps the single intent file of earlier versions.
     public private(set) var slots: [MountCycleClient] = []
     /// Why the daemon's newest finished operation left its disk read-only (also after a relaunch).
+    // Keep each connection independent even if another disk replaces the latest refusal.
+    private var interrupted: [UInt64: HelperMountOperation] = [:]
     private var listedRefusal: HelperMountOperation?
     public private(set) var lastError: String?
     private var refreshing = false
@@ -61,7 +63,10 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         slot.didKeepWriteSession = { [weak self] id in self?.didKeepWriteSession?(id) }
         slot.checkExtension = { [weak self] in await self?.checkExtension?() ?? .inconclusive }
         slot.mountTimedOut = { [weak self] in self?.mountTimedOut?() }
-        slot.operationFinished = { [weak self] record in self?.operationFinished?(record) }
+        slot.operationFinished = { [weak self] record in
+            self?.rememberInterruption(record)
+            self?.operationFinished?(record)
+        }
         slots.append(slot)
         slotIDs[ObjectIdentifier(slot)] = id
         return slot
@@ -112,7 +117,7 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         return Self.latestWrite(for: volume, records: records, boot: Self.currentBoot)
     }
 
-    private nonisolated static let currentBoot = try? SystemHelperMountService.currentBootSession()
+    public nonisolated static let currentBoot = try? SystemHelperMountService.currentBootSession()
 
     nonisolated static func latestWrite(for volume: VolumeSnapshot, records: [HelperMountOperation],
                                         boot: String?) -> HelperMountOperation? {
@@ -120,6 +125,29 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         return records.filter {
             $0.isWrite && $0.bootSession == boot && $0.disk.registryID == registry && $0.disk.bsdName == volume.bsdName
         }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) }
+    }
+
+    private func rememberInterruption(_ record: HelperMountOperation) {
+        guard record.isWrite, record.bootSession == Self.currentBoot else { return }
+        let key = record.disk.registryID
+        if record.requiresCautiousMountRecovery {
+            interrupted[key] = record
+        } else if record.failure == nil {
+            interrupted[key] = nil
+        }
+    }
+
+    public func recoveryBlocking(_ volume: VolumeSnapshot) -> MountCycleClient? {
+        slots.first { $0.blocksForRecovery(volume.deviceGroup) }
+    }
+
+    /// A verified timeout returns to the ordinary debounce policy. For a lost
+    /// mount result require an explicit new write request on this connection.
+    public func preventsAutomaticWrite(_ volume: VolumeSnapshot) -> Bool {
+        if recoveryBlocking(volume) != nil { return true }
+        guard let id = volume.identity.mediaRegistryID, let prior = interrupted[id],
+              prior.disk.bsdName == volume.bsdName else { return false }
+        return prior.failure != .mountTimedOut
     }
 
     /// Operations on this disk are paused (a session on it, or any operation under way).
@@ -154,6 +182,7 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         do {
             let records = try await listRecords()
             let finished = records.filter { $0.phase == .finished }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) }
+            if let finished { rememberInterruption(finished) }
             listedRefusal = finished?.failure == nil ? nil : finished
             // A slot's own request counts even when it could not be resolved just now:
             // its record is never handed to a second slot.
@@ -191,8 +220,11 @@ private let cyclesLog = Logger(subsystem: "top.qisw.volisle", category: "cycle")
         return await slot.startWrite(volume, resolver: resolver)
     }
     public func startAutomaticWrite(_ volume: VolumeSnapshot, resolver: any VolumeResolver) async -> Bool {
-        guard let automaticWriteAllowed, let slot = await slotForStart(volume) else { return false }
-        return await slot.startAutomaticWrite(volume, resolver: resolver, allowed: automaticWriteAllowed)
+        guard let automaticWriteAllowed, !preventsAutomaticWrite(volume),
+              let slot = await slotForStart(volume) else { return false }
+        return await slot.startAutomaticWrite(volume, resolver: resolver) { [weak self] fresh in
+            self?.preventsAutomaticWrite(fresh) == false && automaticWriteAllowed(fresh)
+        }
     }
     public func start(_ volume: VolumeSnapshot, resolver: any VolumeResolver) async {
         guard let slot = await slotForStart(volume) else { return }

@@ -36,6 +36,12 @@ struct DiskActionsLayout: Layout {
     }
 }
 
+enum DiskProgress {
+    static func showsSpinner(busy: Bool, active: Bool, blocked: Bool) -> Bool {
+        busy && active && !blocked
+    }
+}
+
 extension HelperMountPhase {
     var progressMessage: String? {
         switch self {

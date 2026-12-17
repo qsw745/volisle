@@ -101,6 +101,7 @@ public struct DiagnosticReport: Codable, Sendable {
 
     public struct HistoryItem: Codable, Sendable, Equatable {
         public let time: Date
+        public let interruptedAt: String?
         public let failedAt: String?
         public let purpose: String
         public let phase: String
@@ -113,12 +114,14 @@ public struct DiagnosticReport: Codable, Sendable {
         public let phase: String
         public let failure: String?
         public let recoveryFailure: String?
+        public let interruptedAt: String?
         public let failedAt: String?
         var text: String {
-            [purpose, phase, failedAt.map { "failedAt=" + $0 }, failure.map { "failure=" + $0 },
+            [purpose, phase, interruptedAt.map { "interruptedAt=" + $0 }, failedAt.map { "failedAt=" + $0 }, failure.map { "failure=" + $0 },
              recoveryFailure.map { "recovery=" + $0 }].compactMap { $0 }.joined(separator: " · ")
         }
         public init(_ operation: HelperMountOperation) {
+            interruptedAt = operation.interruptedAt?.rawValue
             failedAt = operation.failedAt?.rawValue
             purpose = operation.isWrite ? "readWrite" : "check"
             phase = operation.phase.rawValue
@@ -140,7 +143,7 @@ public struct DiagnosticReport: Codable, Sendable {
         self.automaticWrite = automaticWrite
         self.recovery = RecoveryDiagnostics.snapshot()
         self.mac = mac
-        self.history = history.map { .init(time: $0.time, failedAt: $0.failedAt, purpose: $0.purpose, phase: $0.phase,
+        self.history = history.map { .init(time: $0.time, interruptedAt: $0.interruptedAt, failedAt: $0.failedAt, purpose: $0.purpose, phase: $0.phase,
                                            failure: $0.failure, recoveryFailure: $0.recoveryFailure) }
         var groups: [String] = []
         self.volumes = volumes.filter(\.isExternal).map { volume in
@@ -402,7 +405,7 @@ public struct DiagnosticReport: Codable, Sendable {
             if history.isEmpty { lines.append(none) }
             let stamp = Self.formatter(seconds: false)
             for item in history {
-                let parts = [item.purpose, item.phase, item.failedAt.map { "failedAt=" + $0 }, item.failure.map { "failure=" + $0 }, item.recoveryFailure.map { "recovery=" + $0 }]
+                let parts = [item.purpose, item.phase, item.interruptedAt.map { "interruptedAt=" + $0 }, item.failedAt.map { "failedAt=" + $0 }, item.failure.map { "failure=" + $0 }, item.recoveryFailure.map { "recovery=" + $0 }]
                 lines.append(stamp.string(from: item.time) + " " + parts.compactMap { $0 }.joined(separator: " · "))
             }
         }

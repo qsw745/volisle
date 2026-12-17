@@ -243,18 +243,22 @@ struct MainView: View {
                 } else if let selected {
                     let holder = writeHolder(for: selected)
                     let ownCycle = mountCycle.session(for: selected)
-                    let ownCycleNeedsAttention = ownCycle?.needsAttention == true
+                    let recoverySlot = mountCycle.recoveryBlocking(selected)
+                    let needsAttention = recoverySlot != nil
+                    let activeWork = recovering || windowsLog.isWorking || mountCycle.isBusy
                     // While every place is taken, this disk only waits: its own work counts then.
                     let ownWork = actions.activeDevices.contains(selected.deviceGroup) || autoMount.isBusy(selected) || manualMount.isWorking(on: selected)
                     VolumeDetail(volume: selected, busy: recovering || windowsLog.isWorking || ownWork || (holder == nil && (mountCycle.blocksActions(on: selected) || actions.isBusy(selected))),
                                  waitingFor: holder.map { WriteSlotWait(holder: $0, automatic: autoMount.preferences.isEnabled(selected.identity)) },
-                                 backgroundNeedsAttention: ownCycleNeedsAttention,
+                                 backgroundNeedsAttention: needsAttention,
+                                 activeWork: activeWork || ownWork,
+                                 canRecheck: recoverySlot.map { !$0.requiresRestart && $0.operation?.phase != .writeMounted } ?? false,
                                  controlledWrite: mountCycle.isWritable(selected),
                                  testDirectory: PhysicalWriteAvailability.testDirectory(for: selected),
                                  requiresVerification: manualMount.requiresVerification(selected),
                                  verifyingRecovery: mountCycle.isBusy || manualMount.activeDevices.contains(selected.deviceGroup),
                                  verifyRecovery: { Task {
-                                     if let ownCycle, ownCycle.needsAttention { await mountCycle.recover(ownCycle) }
+                                     if let recoverySlot { await mountCycle.recover(recoverySlot) }
                                      else { await manualMount.verifyRecovery(selected) }
                                  } },
                                  capability: engineStatus.capability, checkingEngine: engineStatus.isChecking, enableWriting: {
@@ -287,7 +291,7 @@ struct MainView: View {
                        checkDisk: { checkingDisk = selected },
                        reportIssue: { diskFeedback = diagnosticSnapshot(for: selected) },
                        lastWriteFailed: refusal(for: selected) != nil,
-                       writeRecoveryMessage: ownCycleNeedsAttention ? ownCycle?.lastError : nil,
+                       writeRecoveryMessage: recoverySlot?.lastError,
                        // Every disk being written has its own button, not only the one the bar speaks for.
                        restoreReadOnly: ownCycle?.canRecover == true && ownCycle?.requiresRestart == false && ownCycle?.operation?.phase == .writeMounted
                             ? { Task { if let ownCycle { await mountCycle.recover(ownCycle) } } } : nil)
@@ -848,6 +852,8 @@ struct VolumeDetail: View {
     let busy: Bool
     let waitingFor: WriteSlotWait?
     let backgroundNeedsAttention: Bool
+    let activeWork: Bool
+    let canRecheck: Bool
     let controlledWrite: Bool
     let testDirectory: String?
     let requiresVerification: Bool
@@ -898,7 +904,7 @@ struct VolumeDetail: View {
         if backgroundNeedsAttention { return String(localized: "暂时无法写入") }
         if controlledWrite { return testDirectory == nil ? String(localized: "可读写") : String(localized: "可读写（测试目录）") }
         if requiresVerification && !verifyingRecovery { return String(localized: "状态待核验") }
-        if busy { return String(localized: "正在处理，请稍候…") }
+        if busy { return activeWork ? String(localized: "正在处理，请稍候…") : String(localized: "状态待核验") }
         return volume.mountState.displayName
     }
     var body: some View {
@@ -924,7 +930,10 @@ struct VolumeDetail: View {
                         Button("恢复只读", systemImage: "arrow.uturn.backward") { restoreReadOnly() }
                             .disabled(verifyingRecovery)
                     }
-                    if requiresVerification {
+                    if canRecheck {
+                        Button("重新核验", systemImage: "arrow.clockwise") { verifyRecovery() }
+                            .disabled(verifyingRecovery)
+                    } else if requiresVerification {
                         Button("检查磁盘状态", systemImage: "arrow.clockwise") { verifyRecovery() }
                             .disabled(verifyingRecovery)
                     }
@@ -945,7 +954,7 @@ struct VolumeDetail: View {
                     // Disk operations pause while another disk is read-write; Finder can still eject this one.
                     Button("推出", systemImage: "eject") { eject() }.keyboardShortcut("e").disabled((busy && !controlledWrite) || waitingFor != nil)
                         .help(waitingFor == nil ? "" : "另一块磁盘读写期间，可在 Finder 中推出这块盘。")
-                    if busy && !controlledWrite && !backgroundNeedsAttention && (!requiresVerification || verifyingRecovery) {
+                    if DiskProgress.showsSpinner(busy: busy, active: activeWork, blocked: backgroundNeedsAttention || controlledWrite || (requiresVerification && !verifyingRecovery)) {
                         ProgressView().controlSize(.small).accessibilityLabel("正在操作磁盘")
                     }
                 }.controlSize(.large)

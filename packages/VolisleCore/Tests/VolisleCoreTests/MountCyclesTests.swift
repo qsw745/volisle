@@ -32,6 +32,102 @@ import Testing
         }
     }
 
+    @Test(arguments: [true, false])
+    func recoveryGateIdentifiesBlockingSlotAndClearsIntent(_ listed: Bool) async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var old = try backend.make(a, write: true)
+        old.phase = .needsRecovery; old.failure = .unavailable; old.recoveryFailure = .changedMedia
+        backend.records[old.id] = old
+        let cycles = MountCycles(backend: backend, directory: directory, gate: gate) { _ in listed ? "usb-a" : nil }
+        await cycles.refresh()
+        let blocker = try #require(cycles.recoveryBlocking(a))
+        #expect(blocker.needsAttention && !cycles.isBusy && !cycles.holdsNothing)
+        #expect(blocker.lastError?.contains("正在自动核验") == false)
+        #expect((cycles.recoveryBlocking(b) != nil) == !listed)
+        #expect(cycles.preventsAutomaticWrite(b) == !listed)
+        cycles.automaticWriteAllowed = { _ in true }
+        if listed {
+            #expect(await cycles.startAutomaticWrite(b, resolver: Fixed(b)))
+            #expect(cycles.isWritable(b))
+            await cycles.recover(b)
+        }
+        var clean: Bool?
+        cycles.didEndWriteSession = { _, value in clean = value }
+        await cycles.recover(blocker)
+        #expect(clean == false && cycles.holdsNothing)
+        #expect(!gate.isBusy(b.deviceGroup) && !gate.isBusy(a.deviceGroup))
+        let reloaded = self.cycles(backend, directory, gate)
+        await reloaded.refresh()
+        #expect(reloaded.holdsNothing)
+    }
+
+    @Test func finishedLegacyInterruptionRequiresExplicitWriteOnlyOnItsConnection() async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var previous = try backend.make(a, write: true)
+        previous.phase = .finished
+        previous.failure = .unavailable
+        backend.records[previous.id] = previous
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        cycles.automaticWriteAllowed = { _ in true }
+        #expect(cycles.preventsAutomaticWrite(a) && !cycles.preventsAutomaticWrite(b))
+        #expect(await cycles.startAutomaticWrite(a, resolver: Fixed(a)) == false)
+        #expect(backend.started.isEmpty)
+        #expect(await cycles.startWrite(a, resolver: Fixed(a)))
+        await cycles.recover(a)
+        #expect(!cycles.preventsAutomaticWrite(a))
+    }
+
+    @Test func previousBuildIntentGatesUpdateUntilRecoverySucceeds() async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let old = HelperMountOperation(id: UUID(), disk: try backend.prepare(a), ownerUID: 501,
+            bootSession: "previous", phase: .needsRecovery, restoreRequired: true,
+            failure: .unavailable, recoveryFailure: .changedMedia, purpose: .readWrite)
+        let data = try JSONEncoder().encode(old)
+        #expect(!String(decoding: data, as: UTF8.self).contains("interruptedAt"))
+        backend.records[old.id] = try JSONDecoder().decode(HelperMountOperation.self, from: data)
+        let store = FileMountCycleIntentStore(directory: directory)
+        try store.save(.init(id: old.id, disk: old.disk, purpose: old.purpose))
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        #expect(cycles.recoveryBlocking(b) != nil)
+        let update = UpdateMaintenance(gate: gate)
+        var stopped = false
+        await #expect(throws: UpdateSafetyError.diskBusy) {
+            try await update.prepare(settle: {}, stopService: { stopped = true }, verify: {})
+        }
+        #expect(!stopped && !update.ready)
+        try await update.cancel {}
+        try await update.prepare(settle: {
+            await cycles.refresh()
+            await cycles.endAllSessions()
+            guard cycles.holdsNothing else { throw UpdateSafetyError.diskBusy }
+        }, stopService: { stopped = true }, verify: {})
+        #expect(try store.load() == nil)
+        #expect(stopped && update.ready && backend.started.isEmpty)
+        try await update.cancel {}
+        #expect(!gate.isBusy(b.deviceGroup))
+    }
+
+    @Test func finalAuthorizationExcludesOnlyOwnGate() async throws {
+        let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cycles = cycles(backend, directory, gate)
+        await cycles.refresh()
+        cycles.automaticWriteAllowed = { _ in true }
+        var rival: UUID?
+        backend.onPrepare = { rival = gate.suspendNewOperations(.device("usb-a")) }
+        #expect(await cycles.startAutomaticWrite(a, resolver: Fixed(a)) == false)
+        #expect(backend.started.isEmpty)
+        gate.resumeOperations(try #require(rival))
+        backend.onPrepare = nil
+        #expect(await cycles.startAutomaticWrite(a, resolver: Fixed(a)))
+        #expect(backend.started == ["disk7s1"])
+    }
+
     @Test func twoDisksHaveTheirOwnSessionsAndEachPausesOnlyItsDisk() async throws {
         let backend = Daemon(), gate = DeviceOperationGate(), directory = try folder()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -156,7 +252,7 @@ private struct Fixed: VolumeResolver {
     func make(_ volume: VolumeSnapshot, id: UUID = UUID(), write: Bool) throws -> HelperMountOperation {
         let disk = try prepare(volume)
         sequence += 1
-        var record = HelperMountOperation(id: id, disk: disk, ownerUID: 501, bootSession: "boot", phase: .writeMounted,
+        var record = HelperMountOperation(id: id, disk: disk, ownerUID: 501, bootSession: MountCycles.currentBoot ?? "boot", phase: .writeMounted,
             restoreRequired: true, report: .init(version: 1, bsdName: disk.bsdName, registryID: disk.registryID, byteCount: 4096,
                 bootSHA256: String(repeating: "a", count: 64), effectiveUID: 0, writeAccessAvailable: false, fileSystemHealthChecked: false))
         record.purpose = write ? .readWrite : nil

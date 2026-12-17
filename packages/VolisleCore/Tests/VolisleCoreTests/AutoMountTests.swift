@@ -492,6 +492,24 @@ struct MediaIdentityTests {
 }
 
 extension AutoMountTests {
+    @Test(arguments: [MountState.readOnly, .unmounted])
+    func interruptionOverridesEvenAnExplicitCopyUntilVerified(_ state: MountState) async throws {
+        let (prefs, defaults, name) = preferences(); defer { defaults.removePersistentDomain(forName: name) }
+        let a = autoVolume(state: state), engine = AutoEngine(), request = UUID()
+        var started = 0
+        let control = AutoMountController(preferences: prefs, engine: engine,
+            coordinator: MountCoordinator(engine: engine, resolver: AutoResolver(a), gate: DeviceOperationGate()),
+            helperEnable: { _ in started += 1 }, automountGrace: .zero)
+        control.writeRequest = { _ in request }
+        control.mountInterruptionGuard = { _ in true }
+        control.reconcile([a])
+        #expect(!control.isBusy(a) && started == 0)
+        control.mountInterruptionGuard = { _ in false }
+        control.reconcile([a])
+        try await waitForCompletion(control)
+        #expect(started == 1)
+    }
+
     @Test func aTimedOutReadOnlyPartitionStaysMountedButNewCopyAndOtherDiskCanStart() async throws {
         let (prefs, defaults, name) = preferences(); defer { defaults.removePersistentDomain(forName: name) }
         try prefs.setAutomaticEnabled(true)

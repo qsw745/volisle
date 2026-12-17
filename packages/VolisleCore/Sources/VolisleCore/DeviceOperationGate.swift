@@ -62,6 +62,9 @@ public final class DeviceOperationGate: @unchecked Sendable {
             owners[device] != nil || barriers.contains { $0.key != id && ($0.value == .all || $0.value == .device(device)) }
         }
     }
+    func covers(_ barrier: UUID, device: String) -> Bool {
+        lock.withLock { barriers[barrier] == .all || barriers[barrier] == .device(device) }
+    }
     private func paused(_ device: String) -> Bool {
         barriers.values.contains { $0 == .all || $0 == .device(device) }
     }

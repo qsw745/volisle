@@ -49,6 +49,29 @@ struct FSKitLaunchProbeTests {
         #expect(next.blocksWrite)
     }
 
+    @MainActor @Test func manualDoesNotReuseInFlightShallowScan() async {
+        let status = EngineStatus(engine: UnavailableEngine())
+        let automatic = Task {
+            await status.sampleLaunch(manual: false) {
+                try? await Task.sleep(for: .milliseconds(40))
+                return .responded
+            }
+        }
+        while !status.checkingLaunch { await Task.yield() }
+        let manual = await status.sampleLaunch(manual: true) { .launchFailed }
+        #expect(await automatic.value == .responded)
+        #expect(manual == .launchFailed)
+    }
+
+    @MainActor @Test func scopeNeverAuthorizesClearingWriteTimeout() async {
+        let status = EngineStatus(engine: UnavailableEngine())
+        status.recordMountTimeout()
+        let reply = await status.sampleLaunch(manual: false, scope: .manual) { .responded }
+        #expect(reply == .timedOut)
+        #expect(status.launchResult == .timedOut && !status.checkingLaunch)
+        #expect(await status.sampleLaunch(manual: true) { .responded } == .responded)
+    }
+
     @MainActor @Test func verificationDoesNotReuseAProbeFromBeforeRecovery() async {
         let status = EngineStatus(engine: UnavailableEngine())
         let previous = Task {

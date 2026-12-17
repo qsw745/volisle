@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: '更新日志', alternates: alternates('zh', '/changelog/') };
 export default function Page() { return <ArticlePage title="每一步，都如实记录。" lead="未标注“已发布”的版本不提供公开安装包。">
+<h2>0.9.27 · 2026 年 12 月 17 日</h2><ul>
+<li>优化 macOS 26 扩展手动恢复兼容性：空闲的 Xcode / CoreDevice 隐藏虚拟卷（DeviceFS）不再误拦恢复；遇到其他文件系统扩展占用或状态无法确认时，明确提示可保存工作后直接重启 Mac 恢复，并在脱敏诊断中标出拦截的文件系统类别。</li>
+<li>保留 GitHub 公开反馈入口：在“设置 → 支持”、菜单栏“帮助”及反馈窗口中均可前往 GitHub Issues；应用内反馈提交失败时也可一键改用 GitHub 反馈。</li>
+</ul>
 <h2>0.9.26 · 2026 年 12 月 16 日</h2><ul>
 <li>在 macOS 26 上，升级后如果系统无法启动盘屿扩展，即使旧扩展进程已经退出，盘屿也能在核实连接故障后提供手动恢复。请先安全推出外接盘和磁盘映像，再前往“设置 → 权限与扩展 → NTFS 引擎”检查扩展。</li>
 <li>开启读写超时后，盘屿会暂停自动尝试，并检查系统是否仍占用设备。若设备仍忙，请勿强制推出或直接拔盘。</li>

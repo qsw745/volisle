@@ -111,7 +111,7 @@ public enum FSKitLaunchProbe {
         case .connectionFailure: return .launchFailed
         case .assertionFailure: return .serviceFailure
         case .unknown: return .inconclusive
-        case .clear: return result
+        case .clear, .clearWithinWindow: return result
         }
     }
 

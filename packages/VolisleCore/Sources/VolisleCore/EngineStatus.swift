@@ -46,6 +46,9 @@ public final class EngineStatus {
     }
     public private(set) var checkingLaunch = false
     @ObservationIgnored private var launchTask: Task<FSKitLaunchProbe.Result, Never>?
+    enum Origin { case automatic, userInitiated, recovery }
+    private var activeScope = FSKitLaunchEvidence.Scope.automatic
+    private var activeOrigin = Origin.automatic
     @ObservationIgnored private var lastFailure: ContinuousClock.Instant?
     public var launchProblem: String? { launchResult?.errorDescription }
     public var supportsLaunchCheck: Bool {
@@ -57,30 +60,41 @@ public final class EngineStatus {
     /// must launch a new task, even if another caller was finishing a probe.
     public func checkLaunch(manual: Bool = false, deep: Bool = false) async -> FSKitLaunchProbe.Result {
         guard supportsLaunchCheck else { return .inconclusive }
-        let scope: FSKitLaunchEvidence.Scope = deep ? .deep : manual ? .manual : .automatic
-        let result = await sampleLaunch(manual: manual || deep, fresh: deep || awaitingRecoveryVerification) { [weak self] in
+        let risk = !manual && !deep && (lastFailure != nil || (lastSample == nil && OperationHistory.recentMountRisk()))
+        let scope: FSKitLaunchEvidence.Scope = deep ? .deep : (manual || risk) ? .manual : .automatic
+        let result = await sampleLaunch(manual: manual || deep, fresh: deep || awaitingRecoveryVerification, scope: scope) { [weak self] in
             await FSKitLaunchProbe.measure(scope: scope) { [weak self] stage in
                 Task { @MainActor in
                     if let self, self.checkingLaunch { self.launchStage = stage }
                 }
             }
         }
+        if risk && result == .inconclusive && !Task.isCancelled {
+            lastSample = .serviceFailure
+            lastFailure = .now
+            return .serviceFailure
+        }
         return checkedResult(result)
     }
 
     public func probeAfterRecovery() async -> FSKitLaunchProbe.Result {
         guard supportsLaunchCheck else { return .inconclusive }
-        return await sampleLaunch(manual: true, fresh: true) {
+        return await sampleLaunch(manual: true, fresh: true, scope: .automatic, origin: .recovery) {
             await FSKitLaunchProbe.measure(scope: .automatic)
         }
     }
 
     func sampleLaunch(manual: Bool, fresh: Bool = false,
+                      scope: FSKitLaunchEvidence.Scope? = nil, origin: Origin? = nil,
                       measure: @escaping @Sendable () async -> FSKitLaunchProbe.Result) async -> FSKitLaunchProbe.Result {
+        let requested = scope ?? (manual ? .manual : .automatic)
+        let source = origin ?? (manual ? Origin.userInitiated : .automatic)
         if mountTimedOut && !manual { return launchResult ?? .timedOut }
         if let active = launchTask {
+            let reusable = !fresh && activeScope.rawValue >= requested.rawValue && activeOrigin == source
             let result = await active.value
-            if !fresh || Task.isCancelled { return result }
+            if Task.isCancelled { return .inconclusive }
+            if reusable && !active.isCancelled { return checkedResult(result) }
             // Give the owner a bounded interval to release its completed job.
             // Never reuse a competing task as evidence for a new generation.
             for _ in 0..<10 where launchTask != nil {
@@ -91,6 +105,8 @@ public final class EngineStatus {
         if !manual, let lastFailure, let launchResult, launchResult.blocksWrite,
            lastFailure.duration(to: .now) < .seconds(15) { return launchResult }
         guard !Task.isCancelled else { return .inconclusive }
+        activeScope = requested
+        activeOrigin = source
         checkingLaunch = true
         let job = Task { await measure() }
         launchTask = job
@@ -106,7 +122,7 @@ public final class EngineStatus {
         }
         guard !Task.isCancelled, !job.isCancelled else { return .inconclusive }
         if mountTimedOut && !awaitingRecoveryVerification {
-            if manual && value == .responded { mountTimedOut = false }
+            if source == .userInitiated && value == .responded { mountTimedOut = false }
             else if !value.blocksWrite { lastSample = .timedOut; return .timedOut }
         }
         lastSample = value

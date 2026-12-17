@@ -22,8 +22,34 @@ import VolisleCore
     private var recoveryQueued = Set<UUID>()
     /// Automatic recoveries per interrupted operation. A cable pull can leave
     /// a stale mount for a few seconds, so one attempt is not enough.
-    private var recoveryAttempts: [UUID: Int] = [:]
-    private static let recoveryRetryDelays: [UInt64] = [3, 10, 30]
+    struct RecoveryAttempts {
+        private var topology: [UUID: Set<String>] = [:]
+        private var attempts: [UUID: Int] = [:]
+        mutating func next(id: UUID, signature: Set<String>, failure: HelperDiskFailure?) -> Int? {
+            if topology[id] != signature {
+                topology[id] = signature
+                attempts[id] = 0
+            }
+            let done = attempts[id] ?? 0
+            if done > 0 {
+                switch failure {
+                case .changedMedia, .protectedMedia, .invalidRequest, .permissionDenied, .unsupportedFileSystem: return nil
+                default: break
+                }
+            }
+            guard done <= BackgroundDiskRuntime.recoveryRetryDelays.count else { return nil }
+            attempts[id] = done + 1
+            return done
+        }
+        mutating func keep(_ ids: Set<UUID>) {
+            topology = topology.filter { ids.contains($0.key) }
+            attempts = attempts.filter { ids.contains($0.key) }
+        }
+    }
+    private var recoveryAttempts = RecoveryAttempts()
+    private var warmup: Task<Void, Never>?
+    private var warmed = false
+    nonisolated private static let recoveryRetryDelays: [UInt64] = [3, 10, 30]
     private var previous: [VolumeSnapshot] = []
     private var notifications: [NSObjectProtocol] = []
 
@@ -99,6 +125,7 @@ import VolisleCore
             _ = discovery.volumes
             _ = cycle.isBusy; _ = cycle.canRecover; _ = cycle.isReady; _ = cycle.hasFreePlace
             _ = cycle.slots.map(\.operation); _ = engine.capability
+            _ = engine.awaitingRecoveryVerification; _ = engine.checkingLaunch
             _ = helper.state; _ = helper.fullDiskAccess; _ = updates.blocking
             _ = automatic.preferences.automaticChoice; _ = automatic.preferences.enabled
             _ = copies.schedulingRevision
@@ -112,6 +139,15 @@ import VolisleCore
         previous = volumes
         automatic.reconcile(volumes)
         scheduleRecoveryIfNeeded(volumes)
+        if updates.blocking || cycle.isBusy || engine.awaitingRecoveryVerification || engine.checkingLaunch {
+            warmup?.cancel()
+        } else if !warmed && warmup == nil && engine.supportsLaunchCheck && cycle.isReady && !cycle.needsAttention {
+            warmup = Task(priority: .background) {
+                await FSKitLaunchEvidence.warmUp()
+                self.warmed = !Task.isCancelled
+                self.warmup = nil
+            }
+        }
         // A disk came back writable (or went away): copies onto it continue or wait.
         Task { await copies.reconcile() }
         sleepGuard.update(copying: copies.jobs.contains(where: \.running))
@@ -125,28 +161,30 @@ import VolisleCore
     }
     /// Each session whose disk is gone is wound up on its own, with bounded retries.
     private func scheduleRecoveryIfNeeded(_ volumes: [VolumeSnapshot]) {
+        recoveryAttempts.keep(Set(cycle.slots.compactMap { $0.operation?.id }))
+        guard let boot = MountCycles.currentBoot else { return }
+        // No names or paths leave memory. Ignore capacity and free-space updates.
+        let signature = Set(volumes.map {
+            "\($0.bsdName):\($0.identity.mediaRegistryID ?? 0):\($0.mountState.rawValue):\($0.mountURL?.path ?? "")"
+        }).union([boot, "access=\(String(describing: helper.fullDiskAccess))"])
         for slot in cycle.slots {
-            guard let operation = slot.operation else { continue }
-            if volumes.contains(where: { $0.identity.mediaRegistryID == operation.disk.registryID }) {
-                recoveryAttempts[operation.id] = nil
-                continue
-            }
-            guard !updates.blocking, !recoveryQueued.contains(operation.id), !slot.isBusy, slot.canRecover else { continue }
-            let done = recoveryAttempts[operation.id] ?? 0
-            guard done <= Self.recoveryRetryDelays.count else { continue }  // then the user decides
+            guard let operation = slot.operation, !updates.blocking, !recoveryQueued.contains(operation.id),
+                  !slot.isBusy, slot.canRecover else { continue }
+            if operation.bootSession == boot && volumes.contains(where: {
+                $0.identity.mediaRegistryID == operation.disk.registryID
+            }) { continue }
+            guard let done = recoveryAttempts.next(id: operation.id, signature: signature,
+                                                    failure: operation.recoveryFailure) else { continue }
             recoveryQueued.insert(operation.id)
-            recoveryAttempts[operation.id] = done + 1
             Task {
-                if done > 0 { try? await Task.sleep(nanoseconds: Self.recoveryRetryDelays[done - 1] * 1_000_000_000) }
-                // The list can be empty while it refreshes (after erasing, ⌘R): only a
-                // disk that is really gone may end its session.
-                if slot.operationMediaPresent() {
-                    recoveryQueued.remove(operation.id); recoveryAttempts[operation.id] = nil
-                    return
+                defer {
+                    recoveryQueued.remove(operation.id)
+                    scheduleRecoveryIfNeeded(discovery.volumes)
                 }
+                if done > 0 { try? await Task.sleep(nanoseconds: Self.recoveryRetryDelays[done - 1] * 1_000_000_000) }
+                guard !Task.isCancelled, !updates.blocking, slot.operation?.id == operation.id, !slot.isBusy,
+                      slot.canRecover, !slot.operationMediaPresent() else { return }
                 await cycle.recover(slot, automatically: true)
-                recoveryQueued.remove(operation.id)
-                scheduleRecoveryIfNeeded(discovery.volumes)  // next bounded retry if still unresolved
             }
         }
     }

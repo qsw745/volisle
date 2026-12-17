@@ -23,6 +23,12 @@ public struct HelperMountOperation: Codable, Equatable, Sendable {
     public var failure: HelperDiskFailure?
     /// Original failure phase, independent of later recovery and absent in older records.
     public var failedAt: HelperMountPhase? = nil
+    /// Distinguish an interrupted daemon from a normal refusal in the same phase.
+    public var interruptedAt: HelperMountPhase? = nil
+    public var requiresCautiousMountRecovery: Bool {
+        isWrite && (failure == .mountTimedOut || interruptedAt == .mountingWrite ||
+            (failure == .unavailable && failedAt == nil && interruptedAt == nil))
+    }
     public var recoveryFailure: HelperDiskFailure? = nil
     /// Absent in legacy records: they always remain read-only cycles.
     public var purpose: HelperMountPurpose? = nil
@@ -135,7 +141,11 @@ actor HelperMountCycleService {
             // succeeded: ending it now is ordinary recovery, and a failure recorded
             // here showed "cannot verify the disk" even after a clean restore.
             // A restore interrupted after a failed start still carries its original cause.
-            if old.phase.running, old.failure == nil { old.failure = .unavailable }
+            if old.phase.running && old.phase != .restoring {
+                old.interruptedAt = old.interruptedAt ?? old.phase
+                old.failedAt = old.failedAt ?? old.phase
+                old.failure = old.failure ?? .unavailable
+            }
             old.phase = .needsRecovery
             try journal.write(old)
             records[old.id] = old

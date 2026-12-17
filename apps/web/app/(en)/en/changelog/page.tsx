@@ -3,6 +3,10 @@ import { alternates } from '@/lib/i18n';
 import { ArticlePage } from '@/components/ArticlePage';
 export const metadata: Metadata = { title: 'Release Notes', alternates: alternates('en', '/changelog/') };
 export default function Page() { return <ArticlePage locale="en" title="Every step, on the record." lead="Versions not marked as released have no public installer.">
+<h2>0.9.27 · December 17, 2026</h2><ul>
+<li>Improved macOS 26 extension recovery compatibility: an idle, empty Xcode / CoreDevice virtual mount (DeviceFS) no longer blocks manual recovery. When another file system extension or unverified state blocks recovery, Volisle now clearly advises saving your work and restarting your Mac, and includes the redacted file system category in diagnostics.</li>
+<li>Kept public GitHub feedback available alongside in-app feedback in Settings → Support, the Help menu, and the feedback window, with a one-click fallback to GitHub if in-app submission fails.</li>
+</ul>
 <h2>0.9.26 · December 16, 2026</h2><ul>
 <li>On macOS 26, if the extension fails to start after an update, Volisle can now offer manual recovery after verifying the connection failure, even if the previous extension process has exited. Safely eject external drives and disk images first, then check the NTFS engine in Settings.</li>
 <li>After a read/write mount times out, Volisle pauses automatic attempts and checks whether the system still holds the device. If the device is busy, do not force eject or unplug it.</li>

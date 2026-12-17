@@ -276,6 +276,40 @@ struct FSKitLaunchEvidenceTests: Sendable {
         .init(pid: agent.pid, uid: agent.uid, started: reference.addingTimeInterval(-6 * 86_400), path: agent.path)
     }
 
+    @Test func automaticWindowDoesNotHideTwoHourFaultOrPoisonManualScan() async throws {
+        let current = longRunning()
+        let shallow = await Evidence.inspect(agent: current, cached: nil, from: reference, through: probe.upperBound,
+            scope: .automatic, identify: { current }) { _ in stream([]) }
+        #expect(shallow.verdict == .clearWithinWindow)
+        let old = try stream([entry(-7200)])
+        let expanded = await Evidence.inspect(agent: current, cached: shallow.snapshot, from: reference,
+            through: probe.upperBound, scope: .manual, identify: { current }) { q in
+                q.segment == .hours ? old : stream([])
+            }
+        #expect(expanded.verdict == .connectionFailure)
+        let recovered = try stream([entry(1, activated)])
+        let next = await Evidence.inspect(agent: current, cached: expanded.snapshot, from: reference,
+            through: probe.upperBound, scope: .manual, identify: { current }) { _ in recovered }
+        #expect(next.verdict == .clear)
+    }
+    @Test func healthyDayCanRespondAndWarmupCannotOverwriteForegroundEvidence() async throws {
+        let current = longRunning()
+        let healthy = await Evidence.inspect(agent: current, cached: nil, from: reference, through: probe.upperBound,
+            scope: .manual, identify: { current }) { _ in stream([]) }
+        #expect(healthy.verdict == .clearWithinWindow)
+        #expect(FSKitLaunchProbe.resolve(.responded, evidence: healthy.verdict) == .responded)
+        let warm = try #require(healthy.snapshot)
+        var newer = Evidence.Snapshot(agent: current, through: Date(), oldest: reference)
+        newer.history.failure = reference
+        newer.symptom = reference
+        let merged = Evidence.merged(warm, with: newer, warming: true)
+        #expect(merged.history.failed && merged.symptom == reference)
+        #expect(merged.oldest == warm.oldest && merged.through == newer.through)
+        newer.oldest = Date().addingTimeInterval(30)
+        newer.through = Date().addingTimeInterval(31)
+        #expect(Evidence.merged(warm, with: newer, warming: true).oldest == newer.oldest)
+    }
+
     @Test func gapsNeverAdvancePastPartialReadsOrAllowRecovery() async throws {
         let current = longRunning()
         let recent = try stream([entry()])
@@ -300,6 +334,18 @@ struct FSKitLaunchEvidenceTests: Sendable {
         }
         #expect(gap.verdict == .unknown)
         #expect(gap.snapshot?.history.failed == false)
+    }
+
+    @Test func partialActivationCannotEraseConfirmedFailure() async throws {
+        let current = longRunning()
+        let failure = try stream([entry(-10)])
+        let initial = await Evidence.inspect(agent: current, cached: nil, from: reference,
+            through: probe.upperBound, identify: { current }) { _ in failure }
+        let activation = try stream([entry(1, activated)])
+        let partial = await Evidence.inspect(agent: current, cached: initial.snapshot, from: reference,
+            through: probe.upperBound, identify: { current }) { q in q.segment == .probe ? activation : nil }
+        #expect(partial.verdict == .connectionFailure)
+        #expect(partial.snapshot?.through == initial.snapshot?.through)
     }
 
     @Test func automaticTimeoutCanStillSeeAProbeFaultButCannotAuthorizeRecovery() async throws {

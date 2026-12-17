@@ -33,7 +33,7 @@ public enum FSKitLaunchEvidence {
             if let date = other.activation, date > (activation ?? .distantPast) { activation = date }
         }
     }
-    public enum Scope: Sendable { case automatic, manual, deep }
+    public enum Scope: Int, Sendable { case automatic, manual, deep }
     public enum Proof: Sendable, Equatable {
         case confirmed(Agent)
         // Evidence of a past fault alone must never authorize an interruption.
@@ -87,8 +87,36 @@ public enum FSKitLaunchEvidence {
         """
     }
 
+    /// Pure log read. Never run a probe, create reset evidence or acknowledge a timeout.
+    public static func warmUp() async {
+        let now = Date()
+        _ = await inspect(from: now, through: now, scope: .manual, symptom: false, warming: true, progress: { _ in })
+    }
+
+    /// Concurrent readers may finish in either order. Combine only overlapping
+    /// coverage, never infer continuity across an unread interval.
+    static func merged(_ value: Snapshot, with prior: Snapshot?, warming: Bool) -> Snapshot {
+        var next = value
+        if warming { next.symptom = nil }
+        guard let prior, prior.agent == value.agent else { return next }
+        next.history.merge(prior.history)
+        if warming || (prior.through ?? .distantPast) > (value.through ?? .distantPast) {
+            next.symptom = prior.symptom
+        }
+        if let end = prior.through, let lower = prior.oldest {
+            if let a = value.oldest, let b = value.through, a <= end, b >= lower {
+                next.oldest = min(lower, a)
+                next.through = max(end, b)
+            } else if end > (value.through ?? .distantPast) {
+                next.through = end
+                next.oldest = lower
+            }
+        }
+        return next
+    }
+
     static func inspect(from start: Date, through end: Date, scope: Scope,
-                        symptom: Bool, progress: @Sendable (Segment) -> Void) async -> Verdict {
+                        symptom: Bool, warming: Bool = false, progress: @Sendable (Segment) -> Void) async -> Verdict {
         // A transient identity/log read error must not silently reopen a
         // known failed agent for the next disk. This never authorizes reset.
         let fallback: Verdict = session.withLock { $0?.history.failed == true ? .connectionFailure : .unknown }
@@ -98,17 +126,13 @@ public enum FSKitLaunchEvidence {
                                    scope: scope, symptom: symptom, progress: progress,
                                    identify: currentAgent, read: readLog)
         guard !Task.isCancelled, currentAgent() == agent else { return fallback }
-        if let resultSnapshot = result.snapshot {
-            session.withLock { state in
-                var next = resultSnapshot
-                if let prior = state, prior.agent == agent {
-                    next.history.merge(prior.history)
-                    if let old = prior.through, old > (next.through ?? .distantPast) { return }
-                }
-                state = next
+        let failed = session.withLock { state in
+            if let snapshot = result.snapshot, !Task.isCancelled {
+                state = merged(snapshot, with: state, warming: warming)
             }
+            return state?.agent == agent && state?.history.failed == true
         }
-        if result.verdict == .unknown, cached?.history.failed == true { return .connectionFailure }
+        if failed { return .connectionFailure }
         return result.verdict
     }
 
@@ -209,7 +233,9 @@ public enum FSKitLaunchEvidence {
                                           end: nil, budget: scope == .automatic ? 1.5 : 3, segment: .probe)
                     progress(.probe)
                     if let partial = await query(fallback, agent: agent, probe: interval, deadline: deadline, read: read) {
-                        snapshot.history.merge(partial.history)
+                        // An incomplete probe can add a warning but cannot clear a
+                        // confirmed fault or establish contiguous coverage.
+                        snapshot.history.merge(History(failure: partial.history.failure))
                         assertion = partial.assertion
                         anyRead = true
                     }
@@ -234,7 +260,9 @@ public enum FSKitLaunchEvidence {
         }
         if snapshot.history.failed { return (.connectionFailure, snapshot) }
         if assertion { return (.assertionFailure, snapshot) }
-        return (complete ? .clear : .unknown, snapshot)
+        guard complete, let lower = snapshot.oldest else { return (.unknown, snapshot) }
+        let decisive = lower <= agent.started || (snapshot.history.activation.map { $0 >= lower } ?? false)
+        return (decisive ? .clear : .clearWithinWindow, snapshot)
     }
 
     /// A reset requires fresh evidence at the exact fault and an unbroken

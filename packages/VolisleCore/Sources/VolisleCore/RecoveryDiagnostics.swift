@@ -14,7 +14,7 @@ public enum RecoveryDiagnostics {
         case complete, partial, unavailable, timedOut, invalid, cancelled
     }
     public enum Evidence: String, Codable, Sendable {
-        case clear, connectionFailure, assertionFailure, unknown
+        case clear, clearWithinWindow, connectionFailure, assertionFailure, unknown
     }
     public enum Block: String, Error, Codable, Sendable {
         case external, image, filesystem, changed, unknown, command, probeBusy, operation

@@ -69,6 +69,7 @@ struct VolisleApp: App {
         mountCycle.automaticWriteAllowed = { [weak autoMount] volume in
             autoMount?.allowsPendingWrite(volume, in: discovery.volumes) == true
         }
+        autoMount.mountInterruptionGuard = { volume in mountCycle.preventsAutomaticWrite(volume) }
         autoMount.recentTimeout = { volume in
             guard let operation = mountCycle.latestWrite(for: volume), operation.failure == .mountTimedOut else { return false }
             return AutoMountController.shouldSkipAfterTimeout(operation, history: OperationHistory.entries())

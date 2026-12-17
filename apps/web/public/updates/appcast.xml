@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.26</title><pubDate>Wed, 16 Dec 2026 06:18:30 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.26
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>盘屿正式版更新</title><link>https://qisw.top/volisle/</link><item><title>盘屿 0.9.27</title><pubDate>Thu, 17 Dec 2026 04:44:58 +0000</pubDate><description sparkle:format="plain-text" xml:lang="zh-Hans">盘屿 0.9.27
 
-· 在 macOS 26 上，升级后如果系统无法启动盘屿扩展，即使旧扩展进程已经退出，盘屿也能在核实连接故障后提供手动恢复。请先安全推出外接盘和磁盘映像，再前往“设置 → 权限与扩展 → NTFS 引擎”检查扩展。
-· 开启读写超时后，盘屿会暂停自动尝试，并检查系统是否仍占用设备。若设备仍忙，请勿强制推出或直接拔盘。
+· 优化 macOS 26 扩展手动恢复兼容性：空闲的 Xcode / CoreDevice 隐藏虚拟卷（DeviceFS）不再误拦恢复；遇到其他文件系统扩展占用或状态无法确认时，明确提示可保存工作后直接重启 Mac 恢复，并在脱敏诊断中标出拦截的文件系统类别。
+· 保留 GitHub 公开反馈入口：在“设置 → 支持”、菜单栏“帮助”及反馈窗口中均可前往 GitHub Issues；应用内反馈提交失败时也可一键改用 GitHub 反馈。
 
-对应源码：https://qisw.top/volisle/updates/Volisle-0.9.26-112-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.26
+对应源码：https://qisw.top/volisle/updates/Volisle-0.9.27-113-source.tar.gz</description><description sparkle:format="plain-text" xml:lang="en">Volisle 0.9.27
 
-· On macOS 26, if the extension fails to start after an update, Volisle can now offer manual recovery after verifying the connection failure, even if the previous extension process has exited. Safely eject external drives and disk images first, then check the NTFS engine in Settings.
-· After a read/write mount times out, Volisle pauses automatic attempts and checks whether the system still holds the device. If the device is busy, do not force eject or unplug it.
+· Improved macOS 26 extension recovery compatibility: an idle, empty Xcode / CoreDevice virtual mount (DeviceFS) no longer blocks manual recovery. When another file system extension or unverified state blocks recovery, Volisle now clearly advises saving your work and restarting your Mac, and includes the redacted file system category in diagnostics.
+· Kept public GitHub feedback available alongside in-app feedback in Settings → Support, the Help menu, and the feedback window, with a one-click fallback to GitHub if in-app submission fails.
 
-Source code: https://qisw.top/volisle/updates/Volisle-0.9.26-112-source.tar.gz</description><sparkle:version>112</sparkle:version><sparkle:shortVersionString>0.9.26</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.26-112-universal.zip" length="14117970" type="application/octet-stream" sparkle:edSignature="LiIz2/SABVmwY6dSjOtzi2Vyo6Tu+mQnqzTr7fQDG/GBiIpT8BBorRQY3BYS8vokF7Y9ajyCewPgkU0+9CUXDA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: mJ+158xHLHnRptpmA2DKePQ0t7MMR1omwJ6QuPOVfwoL6IbZOp/wTFp0LGOIHagTMif50cIjxX86ikH7IOvfDw==
-length: 2244
+Source code: https://qisw.top/volisle/updates/Volisle-0.9.27-113-source.tar.gz</description><sparkle:version>113</sparkle:version><sparkle:shortVersionString>0.9.27</sparkle:shortVersionString><sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion><enclosure url="https://qisw.top/volisle/updates/Volisle-0.9.27-113-universal.zip" length="14144990" type="application/octet-stream" sparkle:edSignature="lOUeK7iNc3j53v+p2q/0WdKYu9fBi/rtZP6TgaCc66OWMa906uCaqceA0+n2TLxg1f+K944UBU5r6WoKiy1aAA==" sparkle:os="macos"></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: HXiRrAl1JVIctljZNa+JkynQhWmATPGU7d98eVdD2oIqVzK5sB1SGeNTYNxMUzbPpt51M+suAkZWspyy9HPXBg==
+length: 2398
 -->

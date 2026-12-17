@@ -59,11 +59,41 @@ struct WriteFixturePolicy: Codable, Equatable, Sendable {
 /// USB partition and test directory. Ordinary packages contain neither.
 struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
     func originalDisconnected(_ operation: HelperMountOperation, currentBoot: String) async throws -> Bool {
-        let records = try SystemMountRecord.current()
+        try await Self.disconnected(operation, currentBoot: currentBoot, records: SystemMountRecord.current,
+                                    originalPresent: Self.originalPresent, commandRunning: MountActivity.running)
+    }
+
+    /// Retiring an old claim never authorizes touching the current occupant.
+    static func disconnected(_ operation: HelperMountOperation, currentBoot: String,
+                             records: () throws -> [SystemMountRecord],
+                             originalPresent: (UInt64) throws -> Bool,
+                             commandRunning: () throws -> Bool) async throws -> Bool {
+        guard !currentBoot.isEmpty, !operation.bootSession.isEmpty else { throw HelperDiskFailure.unavailable }
+        let sameBoot = currentBoot == operation.bootSession
         let paths = FSKitMountPoint.write.candidates(operation.id)
-        guard !records.contains(where: { $0.path == operation.writeLocation?.path || FSKitMountPoint.write.canonicalPath($0.path).map(paths.contains) == true ||
-            ($0.type == "volisle" && $0.source == "/dev/" + operation.disk.bsdName) }) else { return false }
-        if currentBoot != operation.bootSession { return true }
+        func conflict(_ table: [SystemMountRecord]) -> Bool {
+            if table.contains(where: { FSKitMountPoint.write.canonicalPath($0.path).map(paths.contains) == true }) { return true }
+            let visible = table.filter { $0.path == operation.writeLocation?.path }
+            if !sameBoot { return visible.contains { $0.type == "volisle" } }
+            let device = table.filter { $0.source == "/dev/" + operation.disk.bsdName }
+            return device.count > 1 || device.contains { $0.type == "volisle" } ||
+                visible.count > 1 || visible.contains { $0.type != "ntfs" || $0.flags & UInt32(MNT_RDONLY) == 0 }
+        }
+        let initial = try records()
+        if !sameBoot { return !conflict(initial) }
+        if operation.requiresCautiousMountRecovery {
+            try await waitForRelease(held: commandRunning)
+        }
+        let present = try originalPresent(operation.disk.registryID)
+        if present { return false }
+        // Never fall through to restoreWrite against a reused device when the
+        // original is gone but a late command or a conflicting mount remains.
+        guard try !conflict(records()) else { throw HelperDiskFailure.busy }
+        if operation.requiresCautiousMountRecovery, try commandRunning() { throw HelperDiskFailure.busy }
+        return true
+    }
+
+    private static func originalPresent(_ registryID: UInt64) throws -> Bool {
         // Enumerate every IOMedia and look for the recorded registry ID. A
         // registry-ID matching iterator with no result reports itself invalid
         // on macOS 27, which made every real unplug look "unavailable". A full
@@ -81,11 +111,11 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             count += 1
             var id: UInt64 = 0
             guard count <= 4096, IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { throw HelperDiskFailure.unavailable }
-            if id == operation.disk.registryID { present = true }
+            if id == registryID { present = true }
         }
         // A registry change during enumeration is not proof that the media vanished.
         guard IOIteratorIsValid(iterator) != 0 else { throw HelperDiskFailure.unavailable }
-        return !present
+        return present
     }
     static func verifyWritableState(_ record: HelperMountOperation) throws -> URL {
         try record.validate()
@@ -333,6 +363,17 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
         throw HelperDiskFailure.busy
     }
 
+    // A native mount itself holds the disk. Wait for commands, not an empty
+    // device, and take a fresh mount snapshot after the last quiet sample.
+    static func confirmNative(_ operation: HelperMountOperation, commandRunning: () throws -> Bool,
+                              mounts: () throws -> [SystemMountRecord],
+                              pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) }) async throws {
+        try await waitForRelease(held: commandRunning, pause: pause)
+        guard try nativeRestoreIsGoal(mounts(), operation: operation), try !commandRunning() else {
+            throw HelperDiskFailure.busy
+        }
+    }
+
     func restoreWrite(_ operation: HelperMountOperation) async throws {
         guard operation.isWrite else { throw HelperDiskFailure.invalidRequest }
         let disk = operation.disk, path = try point(operation)
@@ -357,12 +398,16 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             catch let failure as HelperDiskFailure where failure != .busy && failure != .permissionDenied {
                 // Files in use (busy) are never forced. Anything else: see whether
                 // the volume could not flush because its session already stopped.
-                guard operation.failure != .mountTimedOut, Self.unmountStoppedWriteMount(path) else { throw failure }
+                guard !operation.requiresCautiousMountRecovery, Self.unmountStoppedWriteMount(path) else { throw failure }
                 Logger(subsystem: "top.qisw.volisle.helper", category: "write")
                     .notice("写入会话已因设备错误停止，强制卸载读写挂载；恢复记录留待下次连接时回滚")
             }
         }
-        if operation.failure == .mountTimedOut, !nativeIsGoal {
+        if operation.requiresCautiousMountRecovery, nativeIsGoal {
+            try await Self.confirmNative(operation, commandRunning: MountActivity.running, mounts: { try mounts(disk) })
+            _ = try validate(disk, owner: operation.ownerUID, restoring: true)
+            guard try point(operation) == path else { throw HelperDiskFailure.busy }
+        } else if operation.requiresCautiousMountRecovery {
             // Preserve the journal, mount point and device barrier if still
             // held. The normal recovery path can resume after release.
             try await Self.waitForRelease {
@@ -371,7 +416,7 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
                     throw VolumeError.identityChanged
                 }
                 guard try mounts(disk).isEmpty else { throw HelperDiskFailure.busy }
-                return try Self.hasOpenReference("/dev/r" + disk.bsdName)
+                return try MountActivity.running() || Self.hasOpenReference("/dev/r" + disk.bsdName)
                     || Self.hasOpenReference("/dev/" + disk.bsdName)
             }
             _ = try validate(disk, owner: operation.ownerUID, restoring: true)
@@ -394,13 +439,13 @@ struct SystemHelperWriteMountBackend: HelperWritableMountBackend {
             let expected = scope.bootSHA256 ?? operation.report?.bootSHA256
             guard expected == nil || report.bootSHA256 == expected else { throw VolumeError.identityChanged }
             do { try await NativeReadOnlyDisk(bsdName: disk.bsdName, registryID: disk.registryID).mount() }
-            catch where !operation.restoreRequired && operation.failure != .mountTimedOut {
+            catch where !operation.restoreRequired && !operation.requiresCautiousMountRecovery {
                 // Best effort for a disk that was not mounted before: it stays readable later by a replug.
                 Logger(subsystem: "top.qisw.volisle.helper", category: "write").error("开启读写失败后补挂只读未成功：\(String(describing: error), privacy: .public)")
             }
         }
         let final = try mounts(disk)
-        if operation.restoreRequired || operation.failure == .mountTimedOut {
+        if operation.restoreRequired || operation.requiresCautiousMountRecovery {
             guard final.count == 1, final[0].type == "ntfs", final[0].flags & UInt32(MNT_RDONLY) != 0 else { throw HelperDiskFailure.unavailable }
         } else if mountNative {
             guard final.isEmpty || (final.count == 1 && final[0].type == "ntfs" && final[0].flags & UInt32(MNT_RDONLY) != 0) else {

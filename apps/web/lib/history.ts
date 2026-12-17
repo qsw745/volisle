@@ -9,6 +9,9 @@ export type PastRelease = {
 };
 
 export const history: PastRelease[] = [
+  { version: '0.9.26', build: 112, date: '2026 年 12 月 16 日', dateEn: 'December 16, 2026',
+    dmg: '/downloads/Volisle-0.9.26-universal.dmg', dmgSize: '16.4 MB', dmgSha256: 'bd58acc94521c861fc807f927c165d64f5bddbca37cad6ef4ef5314508a5a8b3',
+    source: '/downloads/Volisle-0.9.26-source.tar.gz', sourceSize: '20.8 MB', sourceSha256: '57e8b9aad6f3fa4d56c1253fec953a6b439fba8e05199975e71a3e5f4094b9f1' },
   { version: '0.9.25', build: 111, date: '2026 年 12 月 16 日', dateEn: 'December 16, 2026',
     dmg: '/downloads/Volisle-0.9.25-universal.dmg', dmgSize: '16.3 MB', dmgSha256: '7a71592fbf3c25b9c2c717101e4fadc482359a9ace2b546ea816831b67550e31',
     source: '/downloads/Volisle-0.9.25-source.tar.gz', sourceSize: '20.8 MB', sourceSha256: '083060684e082ece449725f47634efac78fbec8d29d5f95dade816dbfa02c052' },
