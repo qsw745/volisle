@@ -306,6 +306,7 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            websiteRow("GitHub 问题与建议", icon: "chevron.left.forwardslash.chevron.right", destination: .githubIssues)
         }
         Section {
             HStack {

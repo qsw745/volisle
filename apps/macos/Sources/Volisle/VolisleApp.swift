@@ -157,6 +157,7 @@ struct VolisleApp: App {
             CommandGroup(replacing: .help) {
                 Link("盘屿帮助", destination: WebsiteLink.help.url)
                 Button("提交反馈…") { openWindow(id: "feedback") }
+                Link("GitHub 问题与建议…", destination: WebsiteLink.githubIssues.url)
                 Divider()
                 Link("请我喝杯奶茶…", destination: WebsiteLink.support.url)
             }

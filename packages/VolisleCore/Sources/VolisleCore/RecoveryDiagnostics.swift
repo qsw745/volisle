@@ -20,6 +20,13 @@ public enum RecoveryDiagnostics {
         case external, image, filesystem, changed, unknown, command, probeBusy, operation
         case expired, unsupported, identity, evidence, logs, attempted
     }
+    public enum FileSystem: String, Codable, Sendable {
+        case volisle, exfat, msdos, devicefs, ftp, other
+
+        public init(typeName: String) {
+            self = FileSystem(rawValue: typeName.lowercased()) ?? .other
+        }
+    }
     public enum Reset: String, Codable, Sendable {
         case attempted, refused, waitingExit, pending, failed, cleanupRequired, replaced
     }
@@ -36,11 +43,17 @@ public enum RecoveryDiagnostics {
         var probe: FSKitLaunchProbe.Result?
         var evidence: Evidence?
         var block: Block?
+        var blockedFileSystem: FileSystem?
         private(set) var reset: Reset?
         private(set) var resetAttempts: UInt16 = 0
 
         var isEmpty: Bool {
             queries.isEmpty && probe == nil && evidence == nil && block == nil && reset == nil
+        }
+
+        mutating func recordBlock(_ reason: Block, fileSystem: FileSystem? = nil) {
+            block = reason
+            blockedFileSystem = reason == .filesystem ? fileSystem : nil
         }
 
         mutating func recordQuery(segment: Segment, elapsed: Duration, coverage: Coverage) {
@@ -62,7 +75,13 @@ public enum RecoveryDiagnostics {
             var fields = [String(localized: "扩展"), "FSKit"]
             if let probe { fields.append("lastProbe=\(probe.rawValue)") }
             if let evidence { fields.append("lastEvidence=\(evidence.rawValue)") }
-            if let block { fields.append("lastBlock=\(block.rawValue)") }
+            if let block {
+                if block == .filesystem, let blockedFileSystem {
+                    fields.append("lastBlock=filesystem(\(blockedFileSystem.rawValue))")
+                } else {
+                    fields.append("lastBlock=\(block.rawValue)")
+                }
+            }
             if let reset { fields.append("lastReset=\(reset.rawValue)") }
             fields.append("resetAttempts=\(resetAttempts)")
             if !queries.isEmpty {
@@ -93,8 +112,8 @@ public enum RecoveryDiagnostics {
         session.withLock { $0.evidence = evidence }
     }
 
-    public static func recordBlock(_ reason: Block) {
-        session.withLock { $0.block = reason }
+    public static func recordBlock(_ reason: Block, fileSystem: FileSystem? = nil) {
+        session.withLock { $0.recordBlock(reason, fileSystem: fileSystem) }
     }
 
     public static func recordReset(_ result: Reset) {

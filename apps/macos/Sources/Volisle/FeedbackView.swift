@@ -12,6 +12,7 @@ struct FeedbackView: View {
     @State private var screenshot: Data?
     @State private var preview = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var attach = true
     @State private var summary: FeedbackDraft?
     @State private var full: FeedbackDraft?
@@ -22,6 +23,7 @@ struct FeedbackView: View {
     @State private var sending = false
     @State private var receipt: String?
     @State private var error: String?
+    @State private var canFallbackToGitHub = false
     @State private var copied = false
     @State private var generation = UUID()
 
@@ -74,12 +76,14 @@ struct FeedbackView: View {
                 copied = false
                 receipt = attempt.id
                 lastAttempt = nil
+                canFallbackToGitHub = false
                 issue = FeedbackIssue()
                 screenshot = nil
                 context = nil
                 full = nil; summary = nil; summaryOnly = false
             } catch {
                 guard current == generation else { return }
+                canFallbackToGitHub = true
                 switch error {
                 case FeedbackSubmission.Failure.limited:
                     self.error = String(localized: "提交过于频繁，请十分钟后再试。")
@@ -97,8 +101,10 @@ struct FeedbackView: View {
             switch result {
             case .success(let url):
                 error = nil
+                canFallbackToGitHub = false
                 imageURL = url
             case .failure:
+                canFallbackToGitHub = false
                 error = String(localized: "打不开这张截图，请选择本机的 PNG、JPEG 或 HEIC 图片。")
             }
         }
@@ -112,8 +118,10 @@ struct FeedbackView: View {
             switch result {
             case .success(let data): screenshot = data
             case .failure(FeedbackScreenshot.Failure.tooLarge):
+                canFallbackToGitHub = false
                 error = String(localized: "图片过大，请裁剪后再添加。原图需小于 32 MB，最多 4800 万像素。")
             case .failure:
+                canFallbackToGitHub = false
                 error = String(localized: "打不开这张截图，请选择本机的 PNG、JPEG 或 HEIC 图片。")
             }
         }
@@ -129,7 +137,7 @@ struct FeedbackView: View {
             generation = UUID()
             full = nil; summary = nil; summaryOnly = false; attach = true; copied = false; issue = FeedbackIssue()
             context = nil; imageURL = nil; screenshot = nil; preview = false; choosingImage = false
-            sending = false; error = nil; lastAttempt = nil; receipt = nil
+            sending = false; error = nil; canFallbackToGitHub = false; lastAttempt = nil; receipt = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .volisleCloseSheetsForQuit)) { _ in dismiss() }
     }
@@ -242,6 +250,13 @@ struct FeedbackView: View {
                     }
                     if let error {
                         Text(verbatim: error).readingFont(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                        if canFallbackToGitHub {
+                            HStack(spacing: 8) {
+                                Button("改用 GitHub 反馈…") { openURL(WebsiteLink.githubFeedback.url) }
+                                    .buttonStyle(.link)
+                                Text("将打开公开页面，请勿张贴敏感信息。").foregroundStyle(.secondary)
+                            }.readingFont(.caption)
+                        }
                     }
                 }
                 .disabled(sending).padding(20)
@@ -254,6 +269,7 @@ struct FeedbackView: View {
                     copied = NSPasteboard.general.setString(draft.text, forType: .string)
                 }
             }
+            Button("GitHub 公开反馈…") { openURL(WebsiteLink.githubFeedback.url) }.disabled(sending)
             Spacer()
             Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).disabled(sending)
             Button(sending ? "正在提交…" : "提交反馈") {
@@ -261,6 +277,7 @@ struct FeedbackView: View {
                       draft: draft, screenshot: screenshot, retry: lastAttempt) else { return }
                 lastAttempt = attempt
                 error = nil
+                canFallbackToGitHub = false
                 sending = true
             }
             .buttonStyle(.borderedProminent).disabled(sending || needsSymptom || imageURL != nil || count == 0 || count > 4000 || (attach && draft == nil))

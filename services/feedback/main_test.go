@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -24,7 +23,7 @@ func fixture(t *testing.T) (*server, string) {
 	}
 	t.Cleanup(func() { db.db.Close() })
 	hash := sha256.Sum256([]byte("test-only"))
-	return &server{db, hash[:], sync.Mutex{}, map[string]time.Time{}, map[string]bucket{}}, path
+	return &server{store: db, adminHash: hash[:], sessions: map[string]time.Time{}, limits: map[string]bucket{}}, path
 }
 func call(t *testing.T, s *server, method, path, token, body string, want int) string {
 	t.Helper()
@@ -112,7 +111,7 @@ func TestRetentionAndPagination(t *testing.T) {
 		if i == 0 {
 			created = now.Add(-retention)
 		}
-		if err := s.save(report{ID: fmt.Sprintf("%032x", i), Message: "test"}, created); err != nil {
+		if created, err := s.save(report{ID: fmt.Sprintf("%032x", i), Message: "test"}, created); err != nil || !created {
 			t.Fatal(err)
 		}
 	}

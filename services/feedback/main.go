@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -15,10 +16,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -39,6 +42,7 @@ type bucket struct {
 type server struct {
 	*store
 	adminHash []byte
+	notifier  *notifier
 	mu        sync.Mutex
 	sessions  map[string]time.Time
 	limits    map[string]bucket
@@ -110,8 +114,18 @@ func (s *server) submit(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(422)
 		return
 	}
-	switch err := s.save(v, time.Now()); {
+	now := time.Now()
+	created, err := s.save(v, now)
+	switch {
 	case err == nil:
+		if created {
+			s.notifier.enqueue(notice{
+				ID:             v.ID,
+				Created:        now,
+				HasDiagnostics: v.Diagnostics != "",
+				HasScreenshot:  v.Screenshot != "",
+			})
+		}
 		respond(w, 201, map[string]string{"id": v.ID})
 	case errors.Is(err, errConflict):
 		w.WriteHeader(409)
@@ -277,6 +291,13 @@ func secret(name string) []byte {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-test-email" {
+		if err := sendTestEmailFromEnv(); err != nil {
+			log.Fatal("test email failed: ", err)
+		}
+		log.Print("test email sent")
+		return
+	}
 	db, err := openStore("reports.db", secret("DATA_KEY"))
 	if err != nil {
 		log.Fatal("database unavailable")
@@ -292,7 +313,11 @@ func main() {
 			}
 		}
 	}()
-	s := &server{store: db, adminHash: secret("ADMIN_SHA256"), sessions: map[string]time.Time{}, limits: map[string]bucket{}}
+	notify, err := newNotifierFromEnv()
+	if err != nil {
+		log.Fatal("invalid mail configuration: ", err)
+	}
+	s := &server{store: db, adminHash: secret("ADMIN_SHA256"), notifier: notify, sessions: map[string]time.Time{}, limits: map[string]bucket{}}
 	// systemd owns the Unix socket. Local end-to-end tests use loopback only.
 	var l net.Listener
 	if port := os.Getenv("LOCAL_TEST_PORT"); port != "" {
@@ -306,5 +331,17 @@ func main() {
 		log.Fatal("socket unavailable")
 	}
 	srv := http.Server{Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
-	log.Fatal(srv.Serve(l))
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		<-sig
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
+	err = srv.Serve(l)
+	notify.close(10 * time.Second)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
 }

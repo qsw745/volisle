@@ -21,18 +21,18 @@ struct ExtensionCheckView: View {
     private func explanation(_ reason: ExtensionRecovery.Blocker) -> String {
         switch reason {
         case .external: String(localized: "检测到外接存储设备。请安全推出后重新检查，无法推出时请勿强拔。")
-        case .image: String(localized: "仍有磁盘映像连接。请推出已打开的 DMG 或退出使用映像的应用，再重新检查。")
-        case .filesystem: String(localized: "其他文件系统扩展仍在使用磁盘。请先结束相关操作并安全推出磁盘。")
+        case .image: String(localized: "仍有磁盘映像连接。请推出已打开的 DMG 或退出使用映像的应用再检查；也可保存工作后重新启动 Mac 恢复。")
+        case .filesystem: String(localized: "其他文件系统扩展仍在使用磁盘。请先结束相关操作并安全推出外接盘（含 ExFAT/FAT 盘）；若访达中已无外接盘，请保存工作后直接重新启动 Mac 即可恢复。")
         case .changed: String(localized: "检查期间磁盘状态发生了变化。请等设备连接稳定后重新检查。")
-        case .unknown: String(localized: "无法确认挂载或设备状态，已暂停恢复。请重新检查，仍受阻时可提交诊断。")
+        case .unknown: String(localized: "无法确认挂载或设备状态，已暂停恢复。请重新检查，或保存工作并安全推出磁盘后重新启动 Mac 恢复。")
         case .command: String(localized: "系统正在处理磁盘命令。请等操作结束后重新检查。")
-        case .probeBusy: String(localized: "扩展进程仍在活动或身份无法确认。请稍后重新检查。")
+        case .probeBusy: String(localized: "扩展进程仍在活动或身份无法确认。请稍后重新检查，或保存工作并安全推出磁盘后重新启动 Mac 恢复。")
         case .operation: String(localized: "仍有操作进行中，或后台服务尚未就绪。请稍后重新检查。")
         case .expired: String(localized: "本次确认已过期。请重新检查后再试。")
         case .unsupported: String(localized: "当前系统或扩展状态不满足恢复条件。请先检查扩展设置。")
         case .identity: String(localized: "扩展服务身份发生变化或无法确认。未执行重置，请重新检查。")
-        case .evidence: String(localized: "暂时无法确认盘屿扩展连接故障。未执行重置，可进一步诊断或提交反馈。")
-        case .logs: String(localized: "系统日志读取超时或记录不完整。未执行重置，请稍后进一步诊断。")
+        case .evidence: String(localized: "暂时无法确认盘屿扩展连接故障。未执行重置，可进一步诊断、提交反馈，或保存工作后重新启动 Mac。")
+        case .logs: String(localized: "系统日志读取超时或记录不完整。未执行重置，请稍后进一步诊断，或保存工作后重新启动 Mac。")
         case .attempted: String(localized: "已对该服务尝试过重置。请重新检查响应，仍有问题可提交反馈。")
         }
     }

@@ -45,6 +45,7 @@ import VolisleCore
         var launchFailed: @MainActor () -> Bool
         var idle: @MainActor () -> Bool
         var media: @MainActor () -> Blocker?
+        var blockedFileSystem: @MainActor () -> RecoveryDiagnostics.FileSystem? = { nil }
         var activity: @MainActor () -> Result<Activity, Blocker>
         var ready: @MainActor () async -> Bool
         var proof: @MainActor () async -> FSKitLaunchEvidence.Proof
@@ -71,7 +72,12 @@ import VolisleCore
         self.gate = gate
     }
 
+    private final class FileSystemBox {
+        var value: RecoveryDiagnostics.FileSystem?
+    }
+
     convenience init(engine: EngineStatus, adapter: ReadOnlyFSKitEngine, idle: @escaping @MainActor () -> Bool) {
+        let fsBox = FileSystemBox()
         self.init(checks: Checks(supported: {
             engine.supportsLaunchCheck && engine.capability.available
                 && Bundle.main.bundleURL.standardizedFileURL.path == "/Applications/Volisle.app"
@@ -80,15 +86,18 @@ import VolisleCore
         }, idle: {
             !engine.isChecking && !engine.checkingLaunch && idle()
         }, media: {
+            fsBox.value = nil
             switch ExtensionRecoveryMedia.blocker() {
-            case .external: .external
-            case .image: .image
-            case .filesystem: .filesystem
-            case .changed: .changed
-            case .unknown: .unknown
-            case nil: nil
+            case .external: return .external
+            case .image: return .image
+            case .filesystem(let fs):
+                fsBox.value = fs
+                return .filesystem
+            case .changed: return .changed
+            case .unknown: return .unknown
+            case nil: return nil
             }
-        }, activity: { Self.processActivity() }, ready: {
+        }, blockedFileSystem: { fsBox.value }, activity: { Self.processActivity() }, ready: {
             guard RecoveryImage.available, (try? HelperPackage.validate()) != nil,
                   await adapter.installedCapability().available,
                   let records = try? await HelperRPC.mountCycleList() else { return false }
@@ -167,7 +176,7 @@ import VolisleCore
     // Sparkle removes the previous bundle after swapping it. Security
     // cannot construct a file-backed SecCode for the remaining probe in
     // that case. Only accept kernel-validated CodeDirectories from the
-    // signed builds 110 and 111, in either architecture. Never use this
+    // signed builds 110, 111 and 112, in either architecture. Never use this
     // exception to establish the newly installed extension's identity.
     static func knownPreviousProbe(status: UInt32, digest: Data) -> Bool {
         let validRuntime: UInt32 = 0x00010001  // CS_VALID | CS_RUNTIME
@@ -176,7 +185,9 @@ import VolisleCore
         case "82a90951403949f0e73a9343b46a6769a79a0d35",
              "f3ee2972187a561d2075cec52b296e1742b813a2",
              "cbf5fb9c11c4c868e9fc580f702557c6d97e3352",
-             "79fee41a0b5993f27685246c3d442eee207d3633": return true
+             "79fee41a0b5993f27685246c3d442eee207d3633",
+             "f24a2e400217f4dfd3bbfc31d8a7267fa1fd36f1",
+             "cd917f74887340e37ce7b22ea000ea3b68a432a8": return true
         default: return false
         }
     }
@@ -324,7 +335,9 @@ import VolisleCore
 
     func prepare() async -> Result<Request, Blocker> {
         let result = await prepareRequest()
-        if case .failure(let reason) = result { RecoveryDiagnostics.recordBlock(reason) }
+        if case .failure(let reason) = result {
+            RecoveryDiagnostics.recordBlock(reason, fileSystem: reason == .filesystem ? checks.blockedFileSystem() : nil)
+        }
         return result
     }
 
@@ -345,7 +358,8 @@ import VolisleCore
     func confirm(_ request: Request) async -> Outcome {
         let result = await confirmRequest(request)
         switch result {
-        case .blocked(let reason): RecoveryDiagnostics.recordBlock(reason)
+        case .blocked(let reason):
+            RecoveryDiagnostics.recordBlock(reason, fileSystem: reason == .filesystem ? checks.blockedFileSystem() : nil)
         case .refused: RecoveryDiagnostics.recordReset(.refused)
         case .waitingExit: RecoveryDiagnostics.recordReset(.waitingExit)
         case .pending: RecoveryDiagnostics.recordReset(.pending)

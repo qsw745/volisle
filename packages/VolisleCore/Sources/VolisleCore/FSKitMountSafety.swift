@@ -6,8 +6,8 @@ import Foundation
 public enum FSKitMountSafety {
     typealias ReadTable = (UnsafeMutablePointer<statfs>?, Int32) -> Int32
 
-    public enum Blocker: String, Sendable, Error {
-        case external, image, filesystem, changed, unknown
+    public enum Blocker: Equatable, Sendable, Error {
+        case external, image, filesystem(RecoveryDiagnostics.FileSystem), changed, unknown
     }
 
     public static func isClearAcrossMediaReads<Medium: Equatable>(
@@ -51,7 +51,9 @@ public enum FSKitMountSafety {
     }
 
     static func stableTable(
-        read: ReadTable, sourceIdentity: (String) -> SourceIdentity? = localDirectory
+        read: ReadTable,
+        sourceIdentity: (String) -> SourceIdentity? = localDirectory,
+        idleDeviceFS: (String, fsid_t) -> Bool = Self.isEmptyDeviceFS
     ) throws(Blocker) -> Snapshot {
         let count = read(nil, 0)
         guard count > 0, count <= 4096 else { throw .unknown }
@@ -68,7 +70,18 @@ public enum FSKitMountSafety {
             var deviceSources = Set<[UInt8]>()
             var duplicates = Set<[UInt8]>()
             for entry in buffer.prefix(Int(actual)) {
-                guard entry.f_flags_ext & UInt32(MNT_EXT_FSKIT) == 0 else { throw .filesystem }
+                if entry.f_flags_ext & UInt32(MNT_EXT_FSKIT) != 0 {
+                    let kind = MountIdentity.fsKitKind(entry)
+                    guard kind == .devicefs,
+                          let mount = MountIdentity(entry, allowDeviceFS: true),
+                          let devicePath = mount.idleDeviceFSPath,
+                          idleDeviceFS(devicePath, entry.f_fsid),
+                          paths.insert(mount.path).inserted else {
+                        throw .filesystem(kind)
+                    }
+                    mounts.append(mount)
+                    continue
+                }
                 guard let mount = MountIdentity(entry), paths.insert(mount.path).inserted else { throw .unknown }
                 if mount.source.starts(with: "/dev/".utf8), !deviceSources.insert(mount.source).inserted {
                     duplicates.insert(mount.source)
@@ -112,9 +125,48 @@ public enum FSKitMountSafety {
         return SourceIdentity(device: source.st_dev, inode: source.st_ino)
     }
 
+    /// Xcode / CoreDevice keeps an empty, hidden `devicefs` mount active even
+    /// when no mobile device is attached. Allow it only when opened directly
+    /// with no symlinks, matching the exact mounted fsid, and containing no
+    /// device subdirectories (only root metadata files such as .VolumeIcon.icns).
+    static func isEmptyDeviceFS(_ path: String, expectedFSID: fsid_t) -> Bool {
+        let uid = getuid()
+        guard uid != 0 else { return false }
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        var st = stat(), fs = statfs()
+        guard fstat(fd, &st) == 0, st.st_uid == uid, st.st_mode & S_IFMT == S_IFDIR,
+              fstatfs(fd, &fs) == 0,
+              fs.f_fsid.val.0 == expectedFSID.val.0, fs.f_fsid.val.1 == expectedFSID.val.1,
+              fs.f_flags_ext & UInt32(MNT_EXT_FSKIT) != 0 else {
+            close(fd)
+            return false
+        }
+        guard let dir = fdopendir(fd) else {
+            close(fd)
+            return false
+        }
+        defer { closedir(dir) }
+        var seen = 0
+        while let ent = readdir(dir) {
+            seen += 1
+            if seen > 8 { return false }
+            let name = withUnsafePointer(to: ent.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(ent.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
+            }
+            if ![".", "..", ".VolumeIcon.icns", ".DS_Store"].contains(name) {
+                return false
+            }
+        }
+        return true
+    }
+
     private static let cryptexPrefix = "/private/var/run/com.apple.security.cryptexd/mnt/"
     private static let cryptexFlags = UInt32(MNT_RDONLY | MNT_LOCAL | MNT_DONTBROWSE)
     private static let nullFSFlags = cryptexFlags | UInt32(MNT_NODEV | MNT_NOSUID)
+    private static let deviceFSFlags = UInt32(MNT_LOCAL | MNT_DONTBROWSE | MNT_NODEV | MNT_NOSUID)
 
     fileprivate struct MountIdentity: Equatable {
         let type: String
@@ -124,7 +176,13 @@ public enum FSKitMountSafety {
         let flags, extendedFlags: UInt32
         var sourceID: SourceIdentity?
 
-        init?(_ entry: statfs) {
+        static func fsKitKind(_ entry: statfs) -> RecoveryDiagnostics.FileSystem {
+            guard let name = Self.field(entry.f_fstypename),
+                  let type = String(bytes: name, encoding: .utf8) else { return .other }
+            return RecoveryDiagnostics.FileSystem(typeName: type)
+        }
+
+        init?(_ entry: statfs, allowDeviceFS: Bool = false) {
             guard let name = Self.field(entry.f_fstypename), let type = String(bytes: name, encoding: .utf8),
                   let source = Self.field(entry.f_mntfromname),
                   let path = Self.field(entry.f_mntonname), path.first == UInt8(ascii: "/") else { return nil }
@@ -132,6 +190,7 @@ public enum FSKitMountSafety {
             case "apfs", "hfs", "devfs", "autofs", "smbfs": break
             case "ntfs" where entry.f_flags & UInt32(MNT_RDONLY) != 0: break
             case "nullfs" where entry.f_flags & nullFSFlags == nullFSFlags: break
+            case "devicefs" where allowDeviceFS && entry.f_flags & deviceFSFlags == deviceFSFlags: break
             default: return nil
             }
             self.type = type
@@ -184,6 +243,29 @@ public enum FSKitMountSafety {
                 return origin
             }
             return nil
+        }
+
+        var idleDeviceFSPath: String? {
+            let uid = getuid()
+            guard type == "devicefs", uid != 0, owner == uid,
+                  flags & deviceFSFlags == deviceFSFlags,
+                  let target = String(bytes: path, encoding: .utf8),
+                  let origin = String(bytes: source, encoding: .utf8),
+                  let dst = Self.components(target),
+                  dst.count == 6, dst[0] == "Users",
+                  dst[2] == "Library", dst[3] == "Developer", dst[4] == "CoreDevice", dst[5] == "DeviceFS" else {
+                return nil
+            }
+            let home = NSHomeDirectory()
+            let expectedOrigin = "devices -- " + URL(fileURLWithPath: home, isDirectory: true)
+                .appending(path: "Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/", directoryHint: .isDirectory)
+                .absoluteString
+            guard let homeParts = Self.components(home), homeParts.count == 2,
+                  homeParts[0] == "Users", homeParts[1] == dst[1],
+                  origin.hasPrefix(expectedOrigin) else {
+                return nil
+            }
+            return target
         }
     }
 }

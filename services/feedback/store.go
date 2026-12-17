@@ -72,14 +72,14 @@ func (s *store) purge(now time.Time) error {
 
 // A lost HTTP response may be retried. Only the same ID and identical content
 // may receive a second acknowledgment; the original report is never overwritten.
-func (s *store) save(r report, now time.Time) error {
+func (s *store) save(r report, now time.Time) (bool, error) {
 	b, err := json.Marshal(r)
 	if err != nil {
-		return err
+		return false, err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	var previous []byte
@@ -87,28 +87,31 @@ func (s *store) save(r report, now time.Time) error {
 	if err == nil {
 		old, e := s.box.Open(nil, nil, previous, []byte(r.ID))
 		if e != nil {
-			return e
+			return false, e
 		}
 		if subtle.ConstantTimeCompare(old, b) != 1 {
-			return errConflict
+			return false, errConflict
 		}
-		return nil
+		return false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return false, err
 	}
 	var count, used int64
 	if err = tx.QueryRow("SELECT count(*),coalesce(sum(length(body)),0) FROM reports").Scan(&count, &used); err != nil {
-		return err
+		return false, err
 	}
 	body := s.box.Seal(nil, nil, b, []byte(r.ID))
 	if count >= 10000 || used+int64(len(body)) > 256<<20 {
-		return errCapacity
+		return false, errCapacity
 	}
 	if _, err = tx.Exec("INSERT INTO reports(id,created,body) VALUES(?,?,?)", r.ID, now.Unix(), body); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *store) read(id, status string, offset int, detail bool) ([]entry, error) {

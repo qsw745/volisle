@@ -61,5 +61,13 @@ struct RecoveryDiagnosticsTests {
             let bad = try JSONSerialization.data(withJSONObject: invalid)
             #expect(throws: DecodingError.self) { try decoder.decode(RecoveryDiagnostics.Snapshot.self, from: bad) }
         }
+
+        sample.recordBlock(.filesystem, fileSystem: .exfat)
+        #expect(sample.text.contains("lastBlock=filesystem(exfat)"))
+        sample.recordBlock(.filesystem, fileSystem: .init(typeName: "UnknownCustomFS"))
+        #expect(sample.text.contains("lastBlock=filesystem(other)"))
+        sample.recordBlock(.external)
+        #expect(sample.blockedFileSystem == nil)
+        #expect(sample.text.contains("lastBlock=external"))
     }
 }

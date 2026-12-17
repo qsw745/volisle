@@ -8,7 +8,9 @@ struct ExtensionRecoveryTests {
     @Test func deletedProbeRequiresExactSignedReleaseAndValidRuntime() {
         for hash in ["82a90951403949f0e73a9343b46a6769a79a0d35", "f3ee2972187a561d2075cec52b296e1742b813a2",
                      "cbf5fb9c11c4c868e9fc580f702557c6d97e3352",
-                     "79fee41a0b5993f27685246c3d442eee207d3633"] {
+                     "79fee41a0b5993f27685246c3d442eee207d3633",
+                     "f24a2e400217f4dfd3bbfc31d8a7267fa1fd36f1",
+                     "cd917f74887340e37ce7b22ea000ea3b68a432a8"] {
             let bytes = Data(stride(from: 0, to: hash.count, by: 2).map { UInt8(hash.dropFirst($0).prefix(2), radix: 16)! })
             #expect(ExtensionRecovery.knownPreviousProbe(status: 0x22015311, digest: bytes))
             #expect(!ExtensionRecovery.knownPreviousProbe(status: 0x22015310, digest: bytes))

@@ -198,7 +198,9 @@ struct FSKitMountSafetyTests {
             return [1: 1]
         }
         let flagged = mount("devicefs", "/dev/test", extended: MNT_EXT_FSKIT)
-        #expect(Safety.blockerAcrossMediaReads(read: reader([[root, flagged]]), readMedia: media) == .filesystem)
+        #expect(Safety.blockerAcrossMediaReads(read: reader([[root, flagged]]), readMedia: media) == .filesystem(.devicefs))
+        #expect(Safety.blockerAcrossMediaReads(read: reader([[root, mount("exfat", "/Volumes/USB", extended: MNT_EXT_FSKIT)]]), readMedia: media) == .filesystem(.exfat))
+        #expect(Safety.blockerAcrossMediaReads(read: reader([[root, mount("customfs", "/Volumes/Custom", extended: MNT_EXT_FSKIT)]]), readMedia: media) == .filesystem(.other))
         #expect(Safety.blockerAcrossMediaReads(read: reader([[root, mount("other")]]), readMedia: media) == .unknown)
         #expect(Safety.blockerAcrossMediaReads(read: { _, _ in -1 }, readMedia: media) == .unknown)
         #expect(Safety.blockerAcrossMediaReads(read: { pointer, _ in pointer == nil ? 1 : 0 }, readMedia: media) == .changed)
@@ -254,5 +256,33 @@ struct FSKitMountSafetyTests {
             id += 1
             return [id: 1]
         } == .changed)
+    }
+
+    @Test func allowsOnlyEmptyCurrentUserDeviceFSAndBlocksActiveOrForeignOnes() {
+        let home = NSHomeDirectory()
+        let path = home + "/Library/Developer/CoreDevice/DeviceFS"
+        let origin = "devices -- " + URL(fileURLWithPath: home, isDirectory: true)
+            .appending(path: "Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/", directoryHint: .isDirectory)
+            .absoluteString
+        let flags = MNT_LOCAL | MNT_DONTBROWSE | MNT_NODEV | MNT_NOSUID
+        let idle = mount("devicefs", path, from: origin, owner: getuid(), flags: flags, extended: MNT_EXT_FSKIT)
+        let allowed = try? Safety.stableTable(read: reader([[root, idle]]), idleDeviceFS: { p, _ in p == path })
+        #expect((allowed != nil) == (getuid() != 0))
+
+        // Non-empty DeviceFS (e.g. a connected iOS device) must stay blocked.
+        #expect(throws: Safety.Blocker.filesystem(.devicefs)) {
+            _ = try Safety.stableTable(read: reader([[root, idle]]), idleDeviceFS: { _, _ in false })
+        }
+        // Wrong path, wrong owner, wrong source, or missing flags must stay blocked.
+        for bad in [
+            mount("devicefs", "/Volumes/DeviceFS", from: origin, owner: getuid(), flags: flags, extended: MNT_EXT_FSKIT),
+            mount("devicefs", path, from: origin, owner: getuid() &+ 1, flags: flags, extended: MNT_EXT_FSKIT),
+            mount("devicefs", path, from: "devices -- file:///tmp/", owner: getuid(), flags: flags, extended: MNT_EXT_FSKIT),
+            mount("devicefs", path, from: origin, owner: getuid(), flags: flags & ~MNT_DONTBROWSE, extended: MNT_EXT_FSKIT)
+        ] {
+            #expect(throws: Safety.Blocker.filesystem(.devicefs)) {
+                _ = try Safety.stableTable(read: reader([[root, bad]]), idleDeviceFS: { _, _ in true })
+            }
+        }
     }
 }

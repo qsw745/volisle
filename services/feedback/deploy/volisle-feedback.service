@@ -22,7 +22,8 @@ ProtectSystem=strict
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_UNIX
+# AF_INET/AF_INET6 仅用于可选的 SMTP 邮件提醒出站；若关闭邮件提醒可收紧为仅 AF_UNIX。
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 MemoryMax=384M
 LimitCORE=0
